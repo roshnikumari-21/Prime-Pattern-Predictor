@@ -1,0 +1,198 @@
+# Neural Primality
+
+**What depth does a frozen neural network need to decide PRIMES?**
+
+A capstone study. The deliverable is a network with **frozen weights** whose
+forward pass is an exact, polynomial-time primality decider — together with the
+theoretical and empirical reason that no *fixed-depth* network can be one.
+
+---
+
+## The claim
+
+Primality detection framed as pattern recognition is a dead end, and the
+literature shows it:
+
+- Kolpakov & Rocke, [*Machine Learning of the Prime Distribution*](https://arxiv.org/abs/2403.12588)
+  (PLOS ONE 2024) argue via Kolmogorov complexity that the prime indicator
+  sequence is asymptotically algorithmically random. Their XGBoost on 24-bit
+  integers reached a **2.2% true positive rate**, falling as bit-length grew.
+- [Sparse-encoding ResNet+Transformer](https://arxiv.org/html/2402.03363v2)
+  reports 99.4% prime recall over 10⁶–3×10⁶ — at **27% precision**.
+- Shultz, *A Compositional Neural-network Solution to Prime-number Testing*,
+  found that divisibility knowledge must be **built in**; it is not learned
+  from examples.
+
+Reframed as a **circuit-complexity** question, the problem is well-posed:
+
+1. A frozen network *is* a circuit. PRIMES ∈ P (AKS), so a polynomial-size,
+   polynomial-depth circuit for primality exists.
+2. But a fixed-depth, log-precision transformer or MLP lies in uniform **TC⁰**
+   ([Merrill & Sabharwal](https://arxiv.org/abs/2207.00729)). PRIMES is not
+   known to be in TC⁰ — nor even in NC, since general modular exponentiation
+   has no known NC algorithm. **So no fixed-depth frozen network is an exact
+   decider at unbounded bit-length unless a major open problem falls.** That is
+   why the papers above plateau: a complexity barrier, not bad engineering.
+3. A single modular multiplication *is* in uniform TC⁰ (Hesse;
+   Allender–Barrington). So Miller–Rabin is a constant-depth block **looped
+   O(k) times** for a k-bit input.
+
+**Depth is the missing resource, not width, data, or architecture.**
+
+---
+
+## Results so far
+
+### The baseline the literature omits
+
+Prime density near 10⁶ is 1/ln(10⁶) ≈ 7.2%. Measured over `[10⁶, 1.2×10⁶)`:
+
+| baseline | accuracy | precision | recall | MCC |
+|---|---|---|---|---|
+| always_composite | 0.9278 | 0.000 | 0.000 | 0.000 |
+| odd_only | 0.5722 | 0.144 | 1.000 | 0.279 |
+| **trial_div_50** | 0.9335 | **0.521** | **1.000** | 0.695 |
+| **trial_div_1e3** | 0.9989 | **0.985** | **1.000** | 0.992 |
+| fermat_base2 | 0.9999 | 0.998 | 1.000 | 0.999 |
+| miller_rabin_exact | 1.0000 | 1.000 | 1.000 | 1.000 |
+
+Ten modulo operations reach 52% precision at 100% recall — roughly double the
+published deep model's precision. Trial division below 1000 reaches MCC 0.992.
+Any neural result must be reported against this table.
+
+### The frozen decider
+
+`MillerRabinLoopNet` compiles deterministic Miller–Rabin into frozen weights
+built only from **frozen linear maps**, **threshold gates** (`Heaviside`, the
+defining gate of TC⁰), and **binary gating**.
+
+- **30 frozen parameters**, zero trainable. Depth does the work, not width.
+- **Exact**, not approximate: 0 disagreements with `sympy` on exhaustive
+  ranges, on 64-bit random samples, and on the full adversarial suite —
+  Carmichael numbers, base-2 strong pseudoprimes, RSA-shaped semiprimes,
+  2⁶¹−1, and 18446744073709551557.
+- One weight set serves any bit-length; increasing `bits` unrolls the loops
+  further **without adding parameters**.
+
+### The fixed-depth barrier, measured
+
+An 808k-parameter MLP on binary encoding, trained on balanced 30-bit data
+(`experiments/mlp_binary_30.json`):
+
+| method | accuracy | precision | recall | MCC |
+|---|---|---|---|---|
+| MLP (808,449 params) | 0.6846 | 0.679 | 0.700 | **0.370** |
+| trial_div_50 (10 mod ops) | 0.9497 | 0.909 | 1.000 | **0.904** |
+| trial_div_1e3 | 0.9819 | 0.965 | 1.000 | **0.964** |
+| MillerRabinLoopNet (30 frozen params) | 1.0000 | 1.000 | 1.000 | **1.000** |
+
+Three things fall out, all predicted:
+
+**1. It loses badly to trial division.** 808,449 trained parameters score MCC
+0.370; ten modulo operations score 0.904.
+
+**2. It is at chance on every adversarial set** — where a sieve cannot help:
+
+| set | accuracy | MCC |
+|---|---|---|
+| carmichael | 0.5116 | 0.025 |
+| strong_pseudoprimes_2 | 0.4853 | −0.030 |
+| hard_composites | 0.4920 | −0.018 |
+| large_semiprimes | 0.4950 | −0.011 |
+
+**3. It memorises rather than generalises.** Test MCC *peaks at epoch 0*
+(0.599) and decays to 0.370 while training loss falls 0.47 → 0.11.
+Extrapolation to unseen bit-lengths decays monotonically: 0.370 (30-bit,
+in-distribution) → 0.358 (32) → 0.324 (34) → 0.322 (38).
+
+**4. The model is learning a sieve — shown, not asserted.** Rerunning with the
+`residues` encoding, which hands the model `n mod p` for the first 64 primes so
+that a wheel sieve becomes a *linear readout*
+(`experiments/mlp_residues_30.json`):
+
+| set | binary enc. MCC | residues enc. MCC |
+|---|---|---|
+| in-distribution | 0.370 | **0.812** |
+| carmichael | 0.025 | **0.686** |
+| strong_pseudoprimes_2 | −0.030 | 0.122 |
+| **hard_composites** | −0.018 | **−0.007** |
+| **large_semiprimes** | −0.011 | **−0.022** |
+
+Handing over the sieve lifts in-distribution MCC from 0.370 to 0.812 — still
+below `trial_div_50`'s 0.904 — and lifts Carmichael detection to 0.686,
+*precisely because Carmichael numbers have small factors* (561 = 3·11·17). On
+`hard_composites` and `large_semiprimes`, where no small factor exists, it
+stays at **exactly chance**. The model's competence tracks the sieve's
+competence, set for set. Accuracy here measures the encoding, not the model.
+
+The contrast is the whole thesis in one line: **808,449 trained parameters at
+fixed depth reach MCC 0.370; 30 frozen parameters at O(k) depth reach 1.000.**
+
+---
+
+## Install and run
+
+```bash
+pip install -e ".[dev]"
+pytest tests/ -q                       # 45 tests
+```
+
+Verify the frozen decider:
+
+```bash
+python -m primenet.verify --exhaustive --limit 100000
+python -m primenet.verify --random --bits 64 --n 10000
+python -m primenet.verify --adversarial
+```
+
+Reproduce the barrier experiment:
+
+```bash
+python -m primenet.train --model mlp         --encoding binary   --bits 30
+python -m primenet.train --model transformer --encoding residues --bits 30
+```
+
+### Performance note
+
+Throughput is dominated by sequential depth, not batch size, and saturates
+around **50 numbers/s at 64 bits** on one GPU. The exhaustive check below 10⁶
+(20-bit inputs) is far cheaper and runs in minutes; a 10⁷-number 64-bit sweep
+is an overnight cluster job as written.
+
+The identified fix is to replace the O(k)-iteration double-and-add
+`mod_mul` with a genuinely constant-depth block: outer-product limb
+multiplication plus **Montgomery reduction**, with `m' = -m⁻¹ mod 2^w` from 5
+Newton steps and `R² mod m` from 2Lw modular doublings — both computed *inside*
+the network, so no host-side division is needed. Estimated 6–15×. This is
+future work; the current implementation is correct, just not yet fast.
+
+---
+
+## Layout
+
+```
+src/primenet/
+  baselines.py      reference algorithms + the baseline table
+  data.py           sieves, samplers, adversarial suite
+  encodings.py      binary / digits / residues / sparse
+  models/
+    loopnet.py      >>> the deliverable: frozen exact decider <<<
+    fixeddepth.py   MLP / ResNet / transformer (the barrier track)
+  verify.py         exactness harness
+  train.py          the barrier experiment
+tests/              45 tests
+```
+
+## Honest scoping
+
+Two steps run on the host rather than inside the network: writing
+`n − 1 = d·2^r` (a bit-shift, effectively input encoding) and a small-prime
+pre-pass over the witness bases. Both are stated plainly in `loopnet.py` and
+should be stated in the write-up. The O(k) sequential modular exponentiation —
+the part that carries the complexity — is entirely inside the network.
+
+Anticipated objection: *"isn't this just hand-coding an algorithm as a
+network?"* Yes — and the TC⁰ argument says that is the **only** route to an
+exact polynomial-time decider. The barrier track measures what happens when you
+refuse to, and the planned Phase 4 measures how much of the arithmetic can be
+*learned* rather than compiled.
