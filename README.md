@@ -188,6 +188,11 @@ room to memorise.
 
 ---
 
+## Documentation
+
+Full walkthrough with a glossary of every term, all results explained, and the
+remaining work: **[DOCUMENTATION.md](DOCUMENTATION.md)**.
+
 ## Install and run
 
 ```bash
