@@ -135,26 +135,56 @@ reports *what produced* the accuracy. The same models are trained on
 progressively more number-theoretic input, on balanced 30-bit data
 (100k train / 20k test).
 
-> **Run in progress** — 4 of 7 feature sets complete. Table updated on
-> completion; `div1024`, `residues256` and `+fermat` rows still pending.
+Best MCC across the three models per feature set
+(`experiments/classifier_ladder_30.json`):
 
-| features | logreg MCC | mlp MCC | mlp_wide MCC | **hard_composites MCC** |
-|---|---|---|---|---|
-| binary | 0.591 | 0.370 | 0.388 | **+0.002 … +0.036** |
-| binary+div16 | 0.913 | 0.870 | 0.886 | **+0.007 … +0.023** |
-| binary+div64 | 0.949 | 0.933 | 0.938 | **+0.004 … +0.011** |
-| binary+div256 | 0.956 | 0.959 | *pending* | **+0.005** |
+| features | best MCC | **hard_composites** | **strong_pseudoprimes_2** |
+|---|---|---|---|
+| binary | 0.591 | +0.036 | −0.077 |
+| binary+residues256 | 0.759 | +0.023 | +0.174 |
+| binary+div16 | 0.913 | +0.023 | +0.250 |
+| binary+div64 | 0.949 | +0.011 | +0.763 |
+| binary+div256 | 0.959 | +0.005 | +0.971 |
+| binary+div1024 | **0.976** | −0.019 | +1.000 |
+| *baseline* `trial_div_1e4` | *0.988* | *+0.000* | *+1.000* |
+| binary+div256+**fermat** | **1.000** | **+1.000** | **+0.122** |
+| **MillerRabinLoopNet** | **1.000** | **+1.000** | **+1.000** |
 
-Accuracy climbs steeply as more of the sieve is handed over — MCC 0.59 → 0.96
-— and **the `hard_composites` column never leaves zero**. Every point of
-accuracy in this table comes from small-prime divisibility; none of it comes
-from the model learning anything about primality. That column is the control
-that the published literature omits.
+Four findings, in order of how much they matter:
 
-Note also that **plain logistic regression beats both MLPs** on the raw binary
-encoding (0.591 vs 0.370/0.388) and stays competitive throughout. There is no
-depth-free representation of primality for the extra capacity to exploit, so
-the additional parameters only supply more room to memorise.
+**1. No learned model beats plain trial division.** The best honest learned
+result is 0.976 (`div1024`); dividing by the primes under 10⁴ scores 0.988.
+Every learned row is below the arithmetic baseline.
+
+**2. Accuracy is bought entirely with sieve features.** MCC climbs 0.59 → 0.98
+as more divisibility indicators are handed over, while `hard_composites` —
+products of two primes above 10⁴, so no small factor exists — **never leaves
+zero**. Every point of accuracy comes from small-prime divisibility, and none
+from the model learning primality. That column is the control the literature
+omits.
+
+**3. Handing over a real primality test gets 100% — and proves the point.**
+Add one Fermat base-2 witness bit and all three models hit MCC **1.000**,
+instantly. But that bit *is* a primality algorithm; the model contributed
+nothing. This is what "as accurately as possible" looks like when the accuracy
+is borrowed.
+
+**4. The strongest feature made the model *worse* where that feature is
+wrong.** The `+fermat` models score 1.000 overall but collapse to **+0.122** on
+base-2 strong pseudoprimes — composites built specifically to pass a base-2
+test. The same models *without* the Fermat bit score +0.971 there. Given a
+feature that is usually right, the model learned to trust it and discarded the
+sieve features that would have caught these. A 100% headline score concealed a
+total failure on the one set designed to probe it.
+
+**The only classifier correct on every adversarial set is the frozen
+30-parameter network.** Every learned model, including the one scoring a
+perfect 1.000 on the test set, fails somewhere.
+
+Note also that plain logistic regression beats both MLPs on raw binary encoding
+(0.591 vs 0.370/0.388). There is no depth-free representation of primality for
+the extra capacity to exploit, so the additional parameters only supply more
+room to memorise.
 
 ---
 
