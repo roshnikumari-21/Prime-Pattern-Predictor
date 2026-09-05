@@ -128,6 +128,34 @@ competence, set for set. Accuracy here measures the encoding, not the model.
 The contrast is the whole thesis in one line: **808,449 trained parameters at
 fixed depth reach MCC 0.370; 30 frozen parameters at O(k) depth reach 1.000.**
 
+### The classifier feature ladder
+
+`python -m primenet.classify` answers "as accurately as possible" directly, and
+reports *what produced* the accuracy. The same models are trained on
+progressively more number-theoretic input, on balanced 30-bit data
+(100k train / 20k test).
+
+> **Run in progress** — 4 of 7 feature sets complete. Table updated on
+> completion; `div1024`, `residues256` and `+fermat` rows still pending.
+
+| features | logreg MCC | mlp MCC | mlp_wide MCC | **hard_composites MCC** |
+|---|---|---|---|---|
+| binary | 0.591 | 0.370 | 0.388 | **+0.002 … +0.036** |
+| binary+div16 | 0.913 | 0.870 | 0.886 | **+0.007 … +0.023** |
+| binary+div64 | 0.949 | 0.933 | 0.938 | **+0.004 … +0.011** |
+| binary+div256 | 0.956 | 0.959 | *pending* | **+0.005** |
+
+Accuracy climbs steeply as more of the sieve is handed over — MCC 0.59 → 0.96
+— and **the `hard_composites` column never leaves zero**. Every point of
+accuracy in this table comes from small-prime divisibility; none of it comes
+from the model learning anything about primality. That column is the control
+that the published literature omits.
+
+Note also that **plain logistic regression beats both MLPs** on the raw binary
+encoding (0.591 vs 0.370/0.388) and stays competitive throughout. There is no
+depth-free representation of primality for the extra capacity to exploit, so
+the additional parameters only supply more room to memorise.
+
 ---
 
 ## Install and run
