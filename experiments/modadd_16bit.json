@@ -1,0 +1,105 @@
+{
+  "args": {
+    "bits": 16,
+    "limb_bits": 8,
+    "steps": 250000,
+    "batch_size": 1024,
+    "lr": 0.002,
+    "hidden": 1024,
+    "depth": 3,
+    "scalar_features": false,
+    "eval_every": 25000,
+    "eval_size": 200000,
+    "exhaustive_max_m": 511,
+    "checkpoint": "runs/modadd_16.pt",
+    "eval_only": false,
+    "out": "experiments/modadd_16bit.json",
+    "seed": 0,
+    "device": null
+  },
+  "parameters": 5246720,
+  "sampled": {
+    "exact_match": 0.834804,
+    "epsilon": 0.165196,
+    "limb_accuracy": 0.944256,
+    "n": 500000
+  },
+  "exhaustive": {
+    "exhaustive_total": 22369535,
+    "exhaustive_wrong": 5207923,
+    "exhaustive_exact_match": 0.7671868011561259,
+    "max_m": 511,
+    "example_failures": [
+      [
+        1,
+        7,
+        9,
+        6,
+        8
+      ],
+      [
+        3,
+        1,
+        9,
+        5,
+        4
+      ],
+      [
+        4,
+        6,
+        9,
+        0,
+        1
+      ],
+      [
+        5,
+        5,
+        9,
+        0,
+        1
+      ],
+      [
+        7,
+        2,
+        9,
+        1,
+        0
+      ],
+      [
+        7,
+        3,
+        9,
+        0,
+        1
+      ],
+      [
+        3,
+        8,
+        11,
+        1,
+        0
+      ],
+      [
+        7,
+        5,
+        11,
+        0,
+        1
+      ],
+      [
+        9,
+        10,
+        11,
+        7,
+        8
+      ],
+      [
+        10,
+        10,
+        11,
+        8,
+        9
+      ]
+    ]
+  }
+}

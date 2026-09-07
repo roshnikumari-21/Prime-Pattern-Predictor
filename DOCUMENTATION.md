@@ -406,10 +406,45 @@ the arithmetic supplied by gradient descent rather than by hand: **a network
 asked to be deep in one step fails; a shallow network looped many times
 succeeds.**
 
-**Remaining:** this is verified at **8-bit**. A 16-bit run is in progress, and it
-is the real scaling test, because 16-bit numbers span multiple limbs and so
-reintroduce the carry chain that the single-limb 8-bit block avoided. Report
-the bit-length at which it stops holding — that boundary is a result in itself.
+**The scaling boundary — where it stops working.** The 16-bit run is complete
+and it **fails**. Multi-limb operands reintroduce the carry chain that the
+single-limb 8-bit block avoided:
+
+| | 8-bit (1 limb) | 16-bit (3 limbs) |
+|---|---|---|
+| block ε, sampled | **0.000** | 0.165 |
+| block exhaustive exact-match | **1.000** | 0.767 |
+| block calls per decision (M) | 352 | 797 |
+| **composed accuracy** | **1.000** | 0.855 |
+| **composed MCC** | **1.000** | **0.168** |
+| composed recall | 1.000 | **0.170** |
+
+Two things to take from this, both worth presenting.
+
+**1. The 16-bit model is a failure wearing an 85% accuracy badge.** It answers
+"not prime" for almost everything (recall 0.170) and still scores 85.5%
+accuracy, because most numbers are composite. This project spent its whole
+first phase arguing that accuracy is a misleading metric for primality — and
+then its own model reproduced the effect unprompted. It is the single clearest
+illustration of the point in the repo.
+
+**2. Errors do not compound independently, and our own prediction was wrong.**
+The plan predicted end-to-end survival of `(1−ε)^M`. With ε = 0.165 and M = 797
+that predicts **0.000000**. Measured: **0.855**. The naive model fails because
+Miller–Rabin is asymmetric — a corrupted intermediate is almost never exactly 1
+or n−1, so a corrupted run answers "composite", which is right most of the time
+by luck. Errors are absorbed into the majority class instead of accumulating.
+
+This is worth reporting precisely because the independent-compounding model is
+the one everyone reaches for first, this project included. It is stated as a
+prediction in §6.1's original plan and measured as false here.
+
+**So the honest summary of the trained track**: exact at 8-bit, broken at
+16-bit, and the obstacle is specifically the multi-limb carry chain rather than
+anything about primality. The next step, if this were continued, is to make the
+block handle carries — either by learning a per-limb block plus an explicit
+carry loop (adding depth again, in keeping with the thesis) or by giving the
+block a recurrent structure over limbs.
 
 ### 6.2 Make it faster — medium priority
 

@@ -1,0 +1,70 @@
+{
+  "accuracy": 0.8546142578125,
+  "precision": 0.341130604288499,
+  "recall": 0.17023346303501946,
+  "f1": 0.22712524334847503,
+  "mcc": 0.16825033908543913,
+  "predicted_positive_rate": 0.0626220703125,
+  "tp": 175,
+  "tn": 6826,
+  "fp": 338,
+  "fn": 853,
+  "n": 8192,
+  "disagreements": 1191,
+  "block_calls_per_decision": 796.875,
+  "first_disagreements": [
+    [
+      19,
+      false,
+      true
+    ],
+    [
+      23,
+      false,
+      true
+    ],
+    [
+      29,
+      false,
+      true
+    ],
+    [
+      37,
+      false,
+      true
+    ],
+    [
+      41,
+      false,
+      true
+    ],
+    [
+      43,
+      false,
+      true
+    ],
+    [
+      47,
+      false,
+      true
+    ],
+    [
+      53,
+      false,
+      true
+    ],
+    [
+      59,
+      false,
+      true
+    ],
+    [
+      61,
+      false,
+      true
+    ]
+  ],
+  "block_epsilon": 0.165196,
+  "predicted_end_to_end": 3.2558579021469345e-63,
+  "measured_end_to_end": 0.8546142578125
+}

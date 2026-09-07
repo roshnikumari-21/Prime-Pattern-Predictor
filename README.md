@@ -210,8 +210,37 @@ decider.** The 1a-vs-1b contrast is the thesis restated with the arithmetic
 supplied by gradient descent: *a network asked to be deep in one step fails; a
 shallow network looped many times succeeds.*
 
-Verified at 8-bit (exhaustively). The 16-bit run is the real scaling test, since
-multi-limb operands reintroduce the carry chain the 8-bit block avoided.
+#### Where it stops working — the scaling boundary
+
+The 16-bit run is the real scaling test: multi-limb operands reintroduce the
+carry chain the single-limb 8-bit block avoided. It **fails**, and how it fails
+is the most instructive result here.
+
+| | 8-bit (1 limb) | 16-bit (3 limbs) |
+|---|---|---|
+| block ε, sampled | **0.000** | 0.165 |
+| block exhaustive exact-match | **1.000** (0/2,796,159 wrong) | 0.767 |
+| block calls per decision (M) | 352 | 797 |
+| **composed accuracy** | **1.000** | 0.855 |
+| **composed MCC** | **1.000** | **0.168** |
+| composed recall | 1.000 | **0.170** |
+
+**A composed model at 85.5% accuracy and MCC 0.168.** It answers "not prime"
+for almost everything — recall 0.170 — and still scores 85% accuracy, because
+most numbers are composite. This is the project's own thesis about accuracy,
+reproduced by its own model: *the accuracy number is meaningless and the MCC
+tells the truth.*
+
+**Errors do not compound independently.** Naive `(1−ε)^M` with ε = 0.165 and
+M = 797 predicts **0.000000**; measured accuracy is **0.855**. The prediction is
+wrong because Miller–Rabin is asymmetric — a corrupted intermediate value is
+almost never equal to 1 or n−1, so a corrupted run says "composite", which is
+right most of the time by luck. Errors get absorbed into the majority class
+rather than accumulating. Worth stating plainly, since the naive compounding
+model is the one everybody reaches for first (this project included).
+
+So: the learned route is **exact at 8-bit and breaks at 16-bit**, and the
+obstacle is specifically the multi-limb carry chain, not primality.
 
 ```bash
 python -m primenet.recover     --sweep-temperature      # level 0
