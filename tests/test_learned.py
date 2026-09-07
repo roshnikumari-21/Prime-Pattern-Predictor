@@ -161,3 +161,94 @@ def test_weight_error_is_zero_for_the_constructed_solution():
     a, b = LimbArithmetic(CFG), LimbArithmetic(CFG)
     assert all(v == 0.0 for v in weight_error(a, b).values())
     assert set(weight_error(a, b)) == set(TRAINED_PARAMS)
+
+
+# --- composition plumbing ------------------------------------------------
+
+
+class _ExactModAdd(torch.nn.Module):
+    """A stub block that computes ``(a + b) mod m`` perfectly.
+
+    Substituting this isolates the composition machinery - the overridden
+    ``mod_mul`` and ``mod_exp`` in :class:`LearnedLimbArithmetic` - from the
+    learned block's accuracy. If these tests fail, the loop is wrong, and no
+    amount of block training would have saved it.
+    """
+
+    def __init__(self, cfg):
+        super().__init__()
+        self.cfg = cfg
+        self._p = torch.nn.Parameter(torch.zeros(1))
+
+    def _val(self, t):
+        powers = self.cfg.base ** torch.arange(t.shape[-1], dtype=torch.int64)
+        return (t.round().to(torch.int64) * powers).sum(-1)
+
+    def predict(self, a, b, m):
+        av, bv, mv = self._val(a), self._val(b), self._val(m)
+        # The witness loop is branch-free, so degenerate inputs (n = 0 and
+        # n = 1) reach the block as m = 0. Their results are discarded by the
+        # final mux, but the block still has to return *something* rather than
+        # divide by zero. The trained block absorbs these silently; a stub must
+        # be told to. Note this means the block is fed out-of-distribution
+        # inputs during a real run, which is why the end-to-end check in
+        # compose.py - not the block's own exhaustive score - is what certifies
+        # correctness.
+        r = (av + bv) % mv.clamp(min=1)
+        powers = self.cfg.base ** torch.arange(a.shape[-1], dtype=torch.int64)
+        return (
+            torch.div(r.unsqueeze(-1), powers, rounding_mode="floor") % self.cfg.base
+        ).to(torch.float64)
+
+
+def _learned_net(bits, limb_bits, bases):
+    from primenet.models.loopnet import MillerRabinLoopNet
+
+    net = MillerRabinLoopNet(bits=bits, limb_bits=limb_bits, bases=bases)
+    net.arith = LearnedLimbArithmetic(net.arith, _ExactModAdd(net.cfg))
+    return net
+
+
+def test_composed_mod_mul_matches_constructed():
+    """The overridden double-and-add must agree with the constructed one."""
+    cfg = LimbConfig(bits=8, limb_bits=8)
+    ar = LimbArithmetic(cfg)
+    la = LearnedLimbArithmetic(ar, _ExactModAdd(cfg))
+    m = ar.encode([251] * 16)
+    a = ar.encode(list(range(16)))
+    b = ar.encode(list(range(16, 32)))
+    assert ar.decode(la.mod_mul(a, b, m, 8)) == ar.decode(ar.mod_mul(a, b, m, 8))
+
+
+def test_composed_mod_exp_matches_pow():
+    cfg = LimbConfig(bits=8, limb_bits=8)
+    ar = LimbArithmetic(cfg)
+    la = LearnedLimbArithmetic(ar, _ExactModAdd(cfg))
+    mods = [251, 241, 239, 233]
+    exps = [7, 13, 100, 3]
+    bases_ = [2, 3, 5, 7]
+    m, e, a = ar.encode(mods), ar.encode(exps), ar.encode(bases_)
+    got = ar.decode(la.mod_exp(a, ar.to_bits(e), m, 8))
+    assert got == [pow(x, y, z) for x, y, z in zip(bases_, exps, mods)]
+
+
+def test_composed_net_is_exact_with_a_perfect_block():
+    """End-to-end: a perfect block inside the loop must decide primality
+    exactly for every 8-bit n. This is the plumbing test for compose.py."""
+    from sympy import isprime
+
+    net = _learned_net(bits=8, limb_bits=8, bases=(2,))
+    nums = list(range(256))
+    assert net.predict(nums) == [isprime(n) for n in nums]
+
+
+def test_block_call_count_scales_with_bit_length():
+    """M, the invocations per decision, must grow with bits - that growth is
+    the depth the thesis is about."""
+    counts = []
+    for bits in (4, 8):
+        net = _learned_net(bits=bits, limb_bits=8, bases=(2,))
+        net.arith.call_count = 0
+        net.predict([15 if bits == 4 else 251])
+        counts.append(net.arith.call_count)
+    assert counts[1] > counts[0]
