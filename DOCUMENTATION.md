@@ -352,24 +352,64 @@ second**. Small numbers are much faster. This is a known limitation — see 6.2.
 
 Ordered by how much each matters.
 
-### 6.1 Train the network instead of constructing it — **highest priority**
+### 6.1 Train the network instead of constructing it — **DONE at 8-bit**
 
-**Status: not started. This is the real gap.**
+**Status: succeeded. The answer to "did you train it?" is now yes.**
 
-Right now the 100%-accurate network is *built by hand* — Miller–Rabin translated
-into weights. It is frozen, exact, and genuinely a neural network, but it was
-never *trained*. If your prof asks "did you train it?", today the answer is no.
+The exact network was originally *built by hand*. It is now also **learned**, and
+the learned version is exact too. Four results:
 
-The plan: train the small modular-multiply block from data as a supervised task
-(`(a, b, m) → a·b mod m`), then freeze it and slot it into the loop. There is
-published precedent that transformers *can* learn modular arithmetic.
+**Level 0 — can gradient descent find the constructed weights?** Randomly
+initialise the shift matrix and train it to reproduce addition, with the
+threshold gates in differentiable straight-through mode. **3 of 5 seeds recover
+the solution exactly (100%)**, the other two at 0.997 / 0.999. So the
+constructed optimum is reachable by SGD.
 
-One thing to expect: because the block runs ~k times in sequence, a single
-mistake ruins the answer. If the block is right 99.9% of the time, over 64 steps
-the whole thing is right only ~94% of the time. Getting to *exact* needs the
-block essentially perfect. **If it falls short, that gap is itself a
-publishable finding** about learned versus compiled arithmetic — so this cannot
-really fail, it can only produce a different result.
+**Level 1a — learn the whole `(a·b) mod m` in one forward pass? No.** It sits at
+chance even at 8-bit with a *fixed* modulus (exact-match 0.017 vs a 0.004
+chance floor). A fixed-modulus 8-bit table is something a transformer should
+memorise trivially, so the fixed-modulus control is what establishes this as a
+property of the framing rather than a bug. The mistake was asking a network to
+be **deep in a single step**.
+
+**Level 1b — learn the shallow inner-loop block instead, and get depth by
+looping it.** The block learns `(a + b) mod m`, the constant-depth primitive the
+TC⁰ argument points at. Result:
+
+| measurement | value |
+|---|---|
+| sampled exact-match (500,000 triples) | **1.000000**, ε = 0 |
+| **exhaustive** over every `(a, b, m)`, m ≤ 255 | **0 wrong of 2,796,159** |
+
+Not "99.99%" — **provably correct on its entire input domain**.
+
+**Composition — the learned block inside the loop.** Substituted for `mod_add`
+in `MillerRabinLoopNet`, so one learned function carries the whole modular
+exponentiation:
+
+| measurement | value |
+|---|---|
+| learned-block invocations per decision | **352** |
+| accuracy / precision / recall / MCC | **1.000000** |
+| disagreements over every 8-bit n | **0 / 256** |
+
+**A learned neural block, invoked 352 times in sequence, is an exact primality
+decider.** That fills the last cell of the 2×2:
+
+|  | constructed | **trained** |
+|---|---|---|
+| **fixed depth** | n/a (TC⁰ forbids it) | fails — MCC 0.370 |
+| **looped, depth ∝ k** | exact — MCC 1.000 | **exact — MCC 1.000** |
+
+The contrast between 1a and 1b is the finding, and it restates the thesis with
+the arithmetic supplied by gradient descent rather than by hand: **a network
+asked to be deep in one step fails; a shallow network looped many times
+succeeds.**
+
+**Remaining:** this is verified at **8-bit**. A 16-bit run is in progress, and it
+is the real scaling test, because 16-bit numbers span multiple limbs and so
+reintroduce the carry chain that the single-limb 8-bit block avoided. Report
+the bit-length at which it stops holding — that boundary is a result in itself.
 
 ### 6.2 Make it faster — medium priority
 

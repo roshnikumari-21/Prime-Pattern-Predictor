@@ -188,6 +188,37 @@ room to memorise.
 
 ---
 
+### The trained network — the 2×2 completed
+
+The deliverable above was *constructed*. It is now also **learned**, and the
+learned version is exact too.
+
+| level | question | result |
+|---|---|---|
+| **0** | can SGD find the constructed weights? | **yes** — 3/5 seeds recover them exactly |
+| **1a** | learn all of `(a·b) mod m` in one pass? | **no** — at chance even with a fixed 8-bit modulus |
+| **1b** | learn the shallow inner-loop block? | **yes** — ε = 0, **0 wrong of 2,796,159** exhaustively |
+| **compose** | does it survive 352 chained calls? | **yes** — MCC 1.000, **0 / 256** disagreements |
+
+|  | constructed | **trained** |
+|---|---|---|
+| **fixed depth** | n/a (TC⁰ forbids it) | fails — MCC 0.370 |
+| **looped, depth ∝ k** | exact — MCC 1.000 | **exact — MCC 1.000** |
+
+**A learned neural block, invoked 352 times in sequence, is an exact primality
+decider.** The 1a-vs-1b contrast is the thesis restated with the arithmetic
+supplied by gradient descent: *a network asked to be deep in one step fails; a
+shallow network looped many times succeeds.*
+
+Verified at 8-bit (exhaustively). The 16-bit run is the real scaling test, since
+multi-limb operands reintroduce the carry chain the 8-bit block avoided.
+
+```bash
+python -m primenet.recover     --sweep-temperature      # level 0
+python -m primenet.train_block --bits 8 --limb-bits 8   # level 1b
+python -m primenet.compose     --bits 8 --bases 2       # compose + verify
+```
+
 ## Documentation
 
 Full walkthrough with a glossary of every term, all results explained, and the
