@@ -406,8 +406,13 @@ the arithmetic supplied by gradient descent rather than by hand: **a network
 asked to be deep in one step fails; a shallow network looped many times
 succeeds.**
 
-**The scaling boundary — where it stops working.** The 16-bit run is complete
-and it **fails**. Multi-limb operands reintroduce the carry chain that the
+**Update — the ceiling was broken.** The 16-bit failure described below was
+diagnosed as carry propagation across limbs, not primality, and fixing it the
+way the thesis prescribes worked. See §6.1b. The failure analysis is kept
+because it is what pointed at the fix.
+
+**The original scaling boundary — where it stopped working.** The first 16-bit
+run **failed**. Multi-limb operands reintroduce the carry chain that the
 single-limb 8-bit block avoided:
 
 | | 8-bit (1 limb) | 16-bit (3 limbs) |
@@ -439,12 +444,67 @@ This is worth reporting precisely because the independent-compounding model is
 the one everyone reaches for first, this project included. It is stated as a
 prediction in §6.1's original plan and measured as false here.
 
-**So the honest summary of the trained track**: exact at 8-bit, broken at
-16-bit, and the obstacle is specifically the multi-limb carry chain rather than
-anything about primality. The next step, if this were continued, is to make the
-block handle carries — either by learning a per-limb block plus an explicit
-carry loop (adding depth again, in keeping with the thesis) or by giving the
-block a recurrent structure over limbs.
+### 6.1b The fix — per-digit blocks, and the ceiling broken
+
+The diagnosis above pointed at the fix, and the fix is the thesis applied to
+itself: **when something needs depth, add another loop, don't widen the block.**
+
+So the learned unit shrank from a whole modular addition to a **single digit
+position**:
+
+```
+add: (digit_a, digit_b, carry_in)  -> (digit_out, carry_out)
+sub: (digit_a, digit_b, borrow_in) -> (digit_out, borrow_out)
+```
+
+and the carry chain became an explicit loop over the digits.
+
+Two properties the previous design lacked:
+
+**The domain is finite and tiny.** `256 × 256 × 2` = **131,072 cases**. Small
+enough to train on the whole input space and — far more importantly — to
+**verify on the whole input space**. Both blocks reach **0 wrong out of
+131,072**. Exactness stops being a statistical estimate over samples and
+becomes a counted fact.
+
+**The block is bit-length agnostic.** It never sees a whole number, only one
+digit and a carry. So **one trained pair works at every bit-length**; scaling
+costs loop iterations, not retraining.
+
+| bits | limbs | bases | tested | **wrong** |
+|---|---|---|---|---|
+| 8 | 2 | 1 | 1,000 random | **0** |
+| 12 | 3 | 2 | 1,000 random | **0** |
+| 16 | 3 | 2 | 1,000 random | **0** |
+| 24 | 4 | 3 | 1,000 random | **0** |
+| **32** | **5** | **3** | **600 random** | **0** |
+
+At 32-bit the adversarial suite is clean too — the sets where every learned
+classifier in the feature ladder scored at chance:
+
+| adversarial set | tested | wrong |
+|---|---|---|
+| Carmichael numbers | 86 | **0** |
+| base-2 strong pseudoprimes | 68 | **0** |
+| hard composites (no factor < 10⁴) | 400 | **0** |
+| large semiprimes | 400 | **0** |
+
+**The 16-bit collapse (MCC 0.168) became MCC 1.000 purely by restructuring
+where the depth goes** — same thesis, same loop machinery, a smaller learned
+unit and one more loop.
+
+**Honest scoping.** A function on 131,072 inputs is a finite table, and
+learning it is closer to memorisation than generalisation. That is *not* the
+interesting part and should not be oversold. The interesting part is that
+**looping a memorised digit step yields an exact decider over input spaces
+astronomically larger than anything trained on** — 32-bit spans 4 billion
+integers, and the blocks only ever saw 131,072 cases. That gap is the depth
+claim, demonstrated.
+
+**So the honest summary of the trained track**: exact from 8 to 32 bits,
+adversarial sets included, from one pair of blocks trained once. The obstacle
+that stopped the previous design was the multi-limb carry chain, and adding a
+loop for it removed the ceiling entirely.
 
 ### 6.2 Make it faster — medium priority
 

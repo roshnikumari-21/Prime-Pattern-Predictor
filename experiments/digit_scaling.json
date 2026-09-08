@@ -1,0 +1,38 @@
+[
+  {
+    "bits": 8,
+    "limbs": 2,
+    "bases": 1,
+    "random_n": 1000,
+    "random_wrong": 0,
+    "seconds": 1.6,
+    "examples": []
+  },
+  {
+    "bits": 12,
+    "limbs": 3,
+    "bases": 2,
+    "random_n": 1000,
+    "random_wrong": 0,
+    "seconds": 5.0,
+    "examples": []
+  },
+  {
+    "bits": 16,
+    "limbs": 3,
+    "bases": 2,
+    "random_n": 1000,
+    "random_wrong": 0,
+    "seconds": 9.4,
+    "examples": []
+  },
+  {
+    "bits": 24,
+    "limbs": 4,
+    "bases": 3,
+    "random_n": 1000,
+    "random_wrong": 0,
+    "seconds": 41.4,
+    "examples": []
+  }
+]

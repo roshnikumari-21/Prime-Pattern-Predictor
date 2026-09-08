@@ -1,12 +1,12 @@
 {
   "args": {
     "limb_bits": 8,
-    "steps": 40000,
-    "batch_size": 4096,
-    "lr": 0.001,
+    "steps": 300000,
+    "batch_size": 8192,
+    "lr": 0.002,
     "hidden": 512,
     "depth": 2,
-    "eval_every": 2500,
+    "eval_every": 10000,
     "checkpoint_dir": "runs",
     "eval_only": false,
     "out": "experiments/digitblocks_8.json",
@@ -16,230 +16,20 @@
   "results": {
     "add": {
       "domain_size": 131072,
-      "wrong_digit": 337,
+      "wrong_digit": 0,
       "wrong_carry": 0,
-      "wrong_any": 337,
-      "exact_match": 0.9974288940429688,
-      "failures": [
-        {
-          "a": 0,
-          "b": 104,
-          "carry_in": 0,
-          "got": [
-            105,
-            0
-          ],
-          "want": [
-            104,
-            0
-          ]
-        },
-        {
-          "a": 0,
-          "b": 108,
-          "carry_in": 1,
-          "got": [
-            110,
-            0
-          ],
-          "want": [
-            109,
-            0
-          ]
-        },
-        {
-          "a": 0,
-          "b": 114,
-          "carry_in": 0,
-          "got": [
-            115,
-            0
-          ],
-          "want": [
-            114,
-            0
-          ]
-        },
-        {
-          "a": 2,
-          "b": 101,
-          "carry_in": 0,
-          "got": [
-            104,
-            0
-          ],
-          "want": [
-            103,
-            0
-          ]
-        },
-        {
-          "a": 4,
-          "b": 110,
-          "carry_in": 0,
-          "got": [
-            115,
-            0
-          ],
-          "want": [
-            114,
-            0
-          ]
-        },
-        {
-          "a": 5,
-          "b": 74,
-          "carry_in": 1,
-          "got": [
-            79,
-            0
-          ],
-          "want": [
-            80,
-            0
-          ]
-        },
-        {
-          "a": 7,
-          "b": 62,
-          "carry_in": 1,
-          "got": [
-            69,
-            0
-          ],
-          "want": [
-            70,
-            0
-          ]
-        },
-        {
-          "a": 7,
-          "b": 82,
-          "carry_in": 1,
-          "got": [
-            89,
-            0
-          ],
-          "want": [
-            90,
-            0
-          ]
-        }
-      ]
+      "wrong_any": 0,
+      "exact_match": 1.0,
+      "failures": []
     },
     "sub": {
       "domain_size": 131072,
-      "wrong_digit": 2453,
+      "wrong_digit": 0,
       "wrong_carry": 0,
-      "wrong_any": 2453,
-      "exact_match": 0.9812850952148438,
-      "failures": [
-        {
-          "a": 0,
-          "b": 92,
-          "carry_in": 1,
-          "got": [
-            162,
-            1
-          ],
-          "want": [
-            163,
-            1
-          ]
-        },
-        {
-          "a": 0,
-          "b": 95,
-          "carry_in": 1,
-          "got": [
-            161,
-            1
-          ],
-          "want": [
-            160,
-            1
-          ]
-        },
-        {
-          "a": 0,
-          "b": 101,
-          "carry_in": 0,
-          "got": [
-            154,
-            1
-          ],
-          "want": [
-            155,
-            1
-          ]
-        },
-        {
-          "a": 0,
-          "b": 104,
-          "carry_in": 1,
-          "got": [
-            152,
-            1
-          ],
-          "want": [
-            151,
-            1
-          ]
-        },
-        {
-          "a": 0,
-          "b": 111,
-          "carry_in": 1,
-          "got": [
-            145,
-            1
-          ],
-          "want": [
-            144,
-            1
-          ]
-        },
-        {
-          "a": 0,
-          "b": 116,
-          "carry_in": 0,
-          "got": [
-            139,
-            1
-          ],
-          "want": [
-            140,
-            1
-          ]
-        },
-        {
-          "a": 0,
-          "b": 120,
-          "carry_in": 1,
-          "got": [
-            136,
-            1
-          ],
-          "want": [
-            135,
-            1
-          ]
-        },
-        {
-          "a": 0,
-          "b": 121,
-          "carry_in": 1,
-          "got": [
-            135,
-            1
-          ],
-          "want": [
-            134,
-            1
-          ]
-        }
-      ]
+      "wrong_any": 0,
+      "exact_match": 1.0,
+      "failures": []
     }
   },
-  "both_exact": false
+  "both_exact": true
 }

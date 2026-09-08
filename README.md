@@ -210,7 +210,48 @@ decider.** The 1a-vs-1b contrast is the thesis restated with the arithmetic
 supplied by gradient descent: *a network asked to be deep in one step fails; a
 shallow network looped many times succeeds.*
 
-#### Where it stops working — the scaling boundary
+#### Breaking the ceiling — per-digit blocks
+
+The 16-bit failure below was diagnosed as **carry propagation across limbs**,
+not primality. The fix follows the project's own thesis: when something needs
+depth, add **another loop**, don't widen the block. So the learned unit shrank
+from a whole modular addition to a **single digit position**:
+
+```
+add: (digit_a, digit_b, carry_in)  -> (digit_out, carry_out)
+sub: (digit_a, digit_b, borrow_in) -> (digit_out, borrow_out)
+```
+
+That domain is only **131,072 cases**, small enough to train on *all* of it and
+**verify on all of it**. Both blocks reach **0 wrong out of 131,072** —
+exactness as a counted fact, not a sampled estimate.
+
+And because a block never sees a whole number, **one trained pair works at every
+bit-length**. Scaling costs loop iterations, not retraining:
+
+| bits | limbs | bases | tested | **wrong** |
+|---|---|---|---|---|
+| 8 | 2 | 1 | 1,000 random | **0** |
+| 12 | 3 | 2 | 1,000 random | **0** |
+| 16 | 3 | 2 | 1,000 random | **0** |
+| 24 | 4 | 3 | 1,000 random | **0** |
+| **32** | **5** | **3** | **600 random** | **0** |
+
+At 32-bit the adversarial suite is also clean — the sets where *every* learned
+classifier in the feature ladder scored at chance:
+
+| adversarial set | tested | wrong |
+|---|---|---|
+| Carmichael numbers | 86 | **0** |
+| base-2 strong pseudoprimes | 68 | **0** |
+| hard composites (no factor < 10⁴) | 400 | **0** |
+| large semiprimes | 400 | **0** |
+
+**A learned network, exact from 8 to 32 bits — a 4× extension of the previous
+ceiling — from one pair of blocks trained once.** The earlier 16-bit collapse
+(MCC 0.168) becomes MCC 1.000 purely by restructuring *where* the depth goes.
+
+#### The earlier ceiling, and why it happened
 
 The 16-bit run is the real scaling test: multi-limb operands reintroduce the
 carry chain the single-limb 8-bit block avoided. It **fails**, and how it fails

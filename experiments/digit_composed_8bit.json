@@ -1,0 +1,16 @@
+{
+  "accuracy": 1.0,
+  "precision": 1.0,
+  "recall": 1.0,
+  "f1": 1.0,
+  "mcc": 1.0,
+  "predicted_positive_rate": 0.2109375,
+  "tp": 54,
+  "tn": 202,
+  "fp": 0,
+  "fn": 0,
+  "n": 256,
+  "disagreements": 0,
+  "block_calls_per_decision": 1444.0,
+  "first_disagreements": []
+}

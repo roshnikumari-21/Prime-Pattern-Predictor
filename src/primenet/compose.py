@@ -35,7 +35,7 @@ from .baselines import classification_metrics, is_prime
 from .models.loopnet import MillerRabinLoopNet
 from .models.modmul import LearnedLimbArithmetic, ModAddBlock
 
-__all__ = ["build_learned_net", "evaluate_composed"]
+__all__ = ["build_learned_net", "build_digit_net", "evaluate_composed"]
 
 
 def build_learned_net(
@@ -97,6 +97,40 @@ def evaluate_composed(
     return out
 
 
+def _run_digit(args, device: str, limit: int) -> int:
+    """Evaluate the per-digit composition.
+
+    Kept separate because the reporting differs: there is no single block
+    ``eps`` to project from, since two blocks are involved and both are
+    verified exhaustively rather than estimated.
+    """
+    add_ckpt = args.add_ckpt or f"runs/digit_add_{args.limb_bits}.pt"
+    sub_ckpt = args.sub_ckpt or f"runs/digit_sub_{args.limb_bits}.pt"
+    net = build_digit_net(
+        add_ckpt,
+        sub_ckpt,
+        bits=args.bits,
+        limb_bits=args.limb_bits,
+        hidden=args.hidden,
+        depth=args.depth,
+        bases=tuple(args.bases) if args.bases else None,
+        device=device,
+    )
+    print(f"device={device} bits={args.bits} PER-DIGIT blocks, testing n < {limit}")
+    res = evaluate_composed(net, list(range(limit)), None, args.batch_size)
+    print("\n--- composed model (learned per-digit add/sub inside the loop) ---")
+    for k in ("accuracy", "precision", "recall", "mcc"):
+        print(f"  {k:<10} {res[k]:.6f}")
+    print(f"  disagreements: {res['disagreements']:,} / {res['n']:,}")
+    for n, pr, w in res["first_disagreements"][:5]:
+        print(f"    n={n}: learned said {pr}, truth {w}")
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(json.dumps(res, indent=2, default=str))
+        print(f"\nwrote {args.out}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--bits", type=int, default=8)
@@ -111,10 +145,21 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--batch-size", type=int, default=512)
     ap.add_argument("--out", default=None)
     ap.add_argument("--device", default=None)
+    ap.add_argument(
+        "--digit",
+        action="store_true",
+        help="use the per-digit blocks (bit-length agnostic) rather than the "
+        "whole-number mod_add block",
+    )
+    ap.add_argument("--add-ckpt", default=None)
+    ap.add_argument("--sub-ckpt", default=None)
     args = ap.parse_args(argv)
 
     device = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
     limit = args.limit or (1 << args.bits)
+
+    if args.digit:
+        return _run_digit(args, device, limit)
 
     eps = None
     bm = Path(args.block_metrics)
@@ -160,8 +205,6 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
 
 
 # --------------------------------------------------------------------------
@@ -201,3 +244,7 @@ def build_digit_net(
     sub_block.load_state_dict(torch.load(sub_ckpt, map_location=device))
     net.arith = LearnedDigitArithmetic(net.arith, add_block, sub_block).to(device)
     return net
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
