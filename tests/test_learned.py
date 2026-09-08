@@ -252,3 +252,123 @@ def test_block_call_count_scales_with_bit_length():
         net.predict([15 if bits == 4 else 251])
         counts.append(net.arith.call_count)
     assert counts[1] > counts[0]
+
+
+# --- per-digit blocks (the carry-chain fix) ------------------------------
+
+
+def _perfect_digit(base, ref):
+    class _P(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.p = torch.nn.Parameter(torch.zeros(1))
+
+        def predict(self, a, b, c):
+            d, k = ref(a.long(), b.long(), c.long(), base)
+            return d.to(torch.float64), k.to(torch.float64)
+
+    return _P()
+
+
+def test_digit_domain_is_fully_enumerated():
+    """The block's whole input space must be 131,072 distinct triples at
+    base 256 - that finiteness is what lets exactness be counted, not sampled."""
+    from primenet.train_digits import _full_domain
+
+    base = 16
+    a, b, c = _full_domain(base, "cpu")
+    assert a.numel() == base * base * 2
+    seen = {(int(x), int(y), int(z)) for x, y, z in zip(a, b, c)}
+    assert len(seen) == a.numel(), "domain must contain no duplicates"
+
+
+@pytest.mark.parametrize("base", [16, 256])
+def test_digit_add_reference_is_correct(base):
+    from primenet.models.digitblocks import DigitAddBlock
+    from primenet.train_digits import _full_domain
+
+    a, b, c = _full_domain(base, "cpu")
+    d, carry = DigitAddBlock.reference(a, b, c, base)
+    assert bool((d + base * carry == a + b + c).all())
+    assert bool(((carry == 0) | (carry == 1)).all())
+    assert bool(((d >= 0) & (d < base)).all())
+
+
+@pytest.mark.parametrize("base", [16, 256])
+def test_digit_sub_reference_is_correct(base):
+    from primenet.models.digitblocks import DigitSubBlock
+    from primenet.train_digits import _full_domain
+
+    a, b, c = _full_domain(base, "cpu")
+    d, borrow = DigitSubBlock.reference(a, b, c, base)
+    assert bool((d - base * borrow == a - b - c).all())
+    assert bool(((borrow == 0) | (borrow == 1)).all())
+    assert bool(((d >= 0) & (d < base)).all())
+
+
+def test_digit_loop_addition_is_exact():
+    """The ripple loop over perfect digit blocks must equal real addition."""
+    from primenet.models.digitblocks import (
+        DigitAddBlock,
+        DigitSubBlock,
+        LearnedDigitArithmetic,
+    )
+
+    cfg = LimbConfig(bits=32, limb_bits=8)
+    ar = LimbArithmetic(cfg)
+    la = LearnedDigitArithmetic(
+        ar,
+        _perfect_digit(cfg.base, DigitAddBlock.reference),
+        _perfect_digit(cfg.base, DigitSubBlock.reference),
+    )
+    vals_a = [0, 1, 255, 256, 65535, 1 << 20, (1 << 24) - 1]
+    vals_b = [0, 255, 1, 65535, 256, 12345, 1]
+    got = ar.decode(la.add(ar.encode(vals_a), ar.encode(vals_b)))
+    assert got == [x + y for x, y in zip(vals_a, vals_b)]
+
+
+def test_digit_loop_subtraction_and_borrow():
+    from primenet.models.digitblocks import (
+        DigitAddBlock,
+        DigitSubBlock,
+        LearnedDigitArithmetic,
+    )
+
+    cfg = LimbConfig(bits=32, limb_bits=8)
+    ar = LimbArithmetic(cfg)
+    la = LearnedDigitArithmetic(
+        ar,
+        _perfect_digit(cfg.base, DigitAddBlock.reference),
+        _perfect_digit(cfg.base, DigitSubBlock.reference),
+    )
+    xs = [100, 256, 0, 65536, 5]
+    ys = [1, 255, 1, 1, 5]
+    diff, borrow = la.sub(ar.encode(xs), ar.encode(ys))
+    assert [int(v) for v in borrow.squeeze(-1)] == [int(x < y) for x, y in zip(xs, ys)]
+    dec = ar.decode(diff)
+    for i, (x, y) in enumerate(zip(xs, ys)):
+        if x >= y:
+            assert dec[i] == x - y
+
+
+@pytest.mark.parametrize("bits,limit,bases", [(8, 256, (2,)), (12, 1500, (2, 3))])
+def test_digit_composed_net_is_exact_with_perfect_blocks(bits, limit, bases):
+    """The composition must be exact at more than one bit-length - that
+    bit-length independence is the entire point of the per-digit redesign."""
+    from sympy import isprime
+
+    from primenet.models.digitblocks import (
+        DigitAddBlock,
+        DigitSubBlock,
+        LearnedDigitArithmetic,
+    )
+    from primenet.models.loopnet import MillerRabinLoopNet
+
+    net = MillerRabinLoopNet(bits=bits, limb_bits=8, bases=bases)
+    net.arith = LearnedDigitArithmetic(
+        net.arith,
+        _perfect_digit(net.cfg.base, DigitAddBlock.reference),
+        _perfect_digit(net.cfg.base, DigitSubBlock.reference),
+    )
+    nums = list(range(min(limit, 1 << bits)))
+    assert net.predict(nums) == [isprime(n) for n in nums]

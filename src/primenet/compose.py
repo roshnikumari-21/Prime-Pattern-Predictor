@@ -162,3 +162,42 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# --------------------------------------------------------------------------
+# Per-digit variant - the fix for the multi-limb carry chain
+# --------------------------------------------------------------------------
+
+
+def build_digit_net(
+    add_ckpt: str | Path,
+    sub_ckpt: str | Path,
+    bits: int = 16,
+    limb_bits: int = 8,
+    hidden: int = 512,
+    depth: int = 2,
+    bases: tuple[int, ...] | None = None,
+    device: str = "cpu",
+):
+    """A ``MillerRabinLoopNet`` whose add and subtract are learned per digit.
+
+    Unlike :func:`build_learned_net`, the blocks here never see a whole number -
+    only one digit position and a carry - so **the same trained blocks work at
+    any bit-length**. Raising ``bits`` costs loop iterations, not retraining.
+    That is the whole point of the redesign.
+    """
+    from .models.digitblocks import (
+        DigitAddBlock,
+        DigitSubBlock,
+        LearnedDigitArithmetic,
+    )
+    from .models.loopnet import MillerRabinLoopNet
+
+    net = MillerRabinLoopNet(bits=bits, limb_bits=limb_bits, bases=bases).to(device)
+    base = net.cfg.base
+    add_block = DigitAddBlock(base, hidden, depth).to(device)
+    sub_block = DigitSubBlock(base, hidden, depth).to(device)
+    add_block.load_state_dict(torch.load(add_ckpt, map_location=device))
+    sub_block.load_state_dict(torch.load(sub_ckpt, map_location=device))
+    net.arith = LearnedDigitArithmetic(net.arith, add_block, sub_block).to(device)
+    return net
