@@ -1,0 +1,61 @@
+train 1,000,000 (7.85% prime, max 1,000,001)  test 1,000,000 (7.04% prime, max 2,000,001)  split=contiguous  bits=21
+stored data: 17 MB
+
+[binary] width 21: batch 0 MB (materialising all would be 0.16 GB)
+  logreg
+C:\Python Projects\Prime Pattern Predictor\million_experiment\run.py:166: UserWarning: To copy construct from a tensor, it is recommended to use sourceTensor.detach().clone() or sourceTensor.detach().clone().requires_grad_(True), rather than torch.tensor(sourceTensor).
+  pos_w = torch.tensor((1 - y_train.float().mean()) / y_train.float().mean())
+    epoch 1/5  loss 1.2537
+    epoch 2/5  loss 1.1960
+    epoch 3/5  loss 1.1502
+    epoch 4/5  loss 1.1110
+    epoch 5/5  loss 1.0771
+  mlp
+    epoch 1/5  loss 0.8705
+    epoch 2/5  loss 0.8407
+    epoch 3/5  loss 0.8378
+    epoch 4/5  loss 0.8370
+    epoch 5/5  loss 0.8356
+
+[binary+div64] width 85: batch 1 MB (materialising all would be 0.63 GB)
+  logreg
+    epoch 1/5  loss 1.1185
+    epoch 2/5  loss 0.9087
+    epoch 3/5  loss 0.7676
+    epoch 4/5  loss 0.6669
+    epoch 5/5  loss 0.5912
+  mlp
+    epoch 1/5  loss 0.1773
+    epoch 2/5  loss 0.0782
+    epoch 3/5  loss 0.0782
+    epoch 4/5  loss 0.0779
+    epoch 5/5  loss 0.0778
+
+[sparse] width 1024: batch 16 MB (materialising all would be 7.63 GB)
+  logreg
+    epoch 1/5  loss 1.2412
+    epoch 2/5  loss 1.1757
+    epoch 3/5  loss 1.1215
+    epoch 4/5  loss 1.0769
+    epoch 5/5  loss 1.0401
+  mlp
+    epoch 1/5  loss 0.8951
+    epoch 2/5  loss 0.8366
+    epoch 3/5  loss 0.8363
+    epoch 4/5  loss 0.8360
+    epoch 5/5  loss 0.8360
+
+method                           acc    prec  recall     MCC  hard rej
+always_composite              0.9296   0.000   0.000   0.000     1.000
+trial_div_50                  0.9318   0.508   1.000   0.686     0.000
+trial_div_1000                0.9962   0.949   1.000   0.972     0.925
+logreg / binary               0.5778   0.141   0.980   0.270     0.019
+mlp / binary                  0.5711   0.141   0.998   0.275     0.002
+logreg / binary+div64         0.8070   0.267   1.000   0.460     0.006
+mlp / binary+div64            0.9738   0.729   1.000   0.842     0.478
+logreg / sparse               0.5704   0.141   1.000   0.275     0.000
+mlp / sparse                  0.5704   0.141   1.000   0.275     0.000
+
+'hard rej' = share of 50,135 composites with no prime factor < 100 called composite. A sieve scores ~0 here; primality knowledge scores ~1.
+total time 179s, process memory now 844 MB
+saved results_weighted.json

@@ -1,0 +1,124 @@
+train 1,000,000 (7.85% prime, max 1,000,001)  test 1,000,000 (7.04% prime, max 2,000,001)  split=contiguous  bits=21
+stored data: 17 MB
+
+[binary] width 21: batch 0 MB (materialising all would be 0.16 GB)
+  logreg
+    epoch 1/8  loss 0.4056
+    epoch 2/8  loss 0.2962
+    epoch 3/8  loss 0.2848
+    epoch 4/8  loss 0.2781
+    epoch 5/8  loss 0.2724
+    epoch 6/8  loss 0.2674
+    epoch 7/8  loss 0.2631
+    epoch 8/8  loss 0.2594
+  mlp
+    epoch 1/8  loss 0.2387
+    epoch 2/8  loss 0.2176
+    epoch 3/8  loss 0.2172
+    epoch 4/8  loss 0.2171
+    epoch 5/8  loss 0.2170
+    epoch 6/8  loss 0.2169
+    epoch 7/8  loss 0.2168
+    epoch 8/8  loss 0.2167
+
+[binary+div16] width 37: batch 1 MB (materialising all would be 0.28 GB)
+  logreg
+    epoch 1/8  loss 0.3584
+    epoch 2/8  loss 0.2602
+    epoch 3/8  loss 0.2399
+    epoch 4/8  loss 0.2226
+    epoch 5/8  loss 0.2073
+    epoch 6/8  loss 0.1940
+    epoch 7/8  loss 0.1825
+    epoch 8/8  loss 0.1726
+  mlp
+    epoch 1/8  loss 0.1417
+    epoch 2/8  loss 0.0926
+    epoch 3/8  loss 0.0924
+    epoch 4/8  loss 0.0923
+    epoch 5/8  loss 0.0921
+    epoch 6/8  loss 0.0920
+    epoch 7/8  loss 0.0920
+    epoch 8/8  loss 0.0919
+
+[binary+div64] width 85: batch 1 MB (materialising all would be 0.63 GB)
+  logreg
+    epoch 1/8  loss 0.3589
+    epoch 2/8  loss 0.2485
+    epoch 3/8  loss 0.2278
+    epoch 4/8  loss 0.2100
+    epoch 5/8  loss 0.1937
+    epoch 6/8  loss 0.1791
+    epoch 7/8  loss 0.1661
+    epoch 8/8  loss 0.1547
+  mlp
+    epoch 1/8  loss 0.1098
+    epoch 2/8  loss 0.0406
+    epoch 3/8  loss 0.0401
+    epoch 4/8  loss 0.0399
+    epoch 5/8  loss 0.0397
+    epoch 6/8  loss 0.0396
+    epoch 7/8  loss 0.0396
+    epoch 8/8  loss 0.0397
+
+[binary+div256] width 277: batch 4 MB (materialising all would be 2.06 GB)
+  logreg
+    epoch 1/8  loss 0.3652
+    epoch 2/8  loss 0.2480
+    epoch 3/8  loss 0.2252
+    epoch 4/8  loss 0.2059
+    epoch 5/8  loss 0.1882
+    epoch 6/8  loss 0.1724
+    epoch 7/8  loss 0.1585
+    epoch 8/8  loss 0.1462
+  mlp
+    epoch 1/8  loss 0.0948
+    epoch 2/8  loss 0.0001
+    epoch 3/8  loss 0.0000
+    epoch 4/8  loss 0.0000
+    epoch 5/8  loss 0.0000
+    epoch 6/8  loss 0.0000
+    epoch 7/8  loss 0.0000
+    epoch 8/8  loss 0.0000
+
+[binary+div16+fermat] width 38: batch 1 MB (materialising all would be 0.28 GB)
+  logreg
+    epoch 1/8  loss 0.4093
+    epoch 2/8  loss 0.2291
+    epoch 3/8  loss 0.1930
+    epoch 4/8  loss 0.1672
+    epoch 5/8  loss 0.1453
+    epoch 6/8  loss 0.1269
+    epoch 7/8  loss 0.1114
+    epoch 8/8  loss 0.0984
+  mlp
+    epoch 1/8  loss 0.0598
+    epoch 2/8  loss 0.0008
+    epoch 3/8  loss 0.0008
+    epoch 4/8  loss 0.0007
+    epoch 5/8  loss 0.0007
+    epoch 6/8  loss 0.0007
+    epoch 7/8  loss 0.0007
+    epoch 8/8  loss 0.0007
+
+method                                 acc    prec  recall     MCC  hard rej  psp rej
+always_composite                    0.9296   0.000   0.000   0.000     1.000    1.000
+trial_div_50                        0.9318   0.508   1.000   0.686     0.000    0.596
+trial_div_1000                      0.9962   0.949   1.000   0.972     0.925    0.982
+trial_div_1415 (sqrt)               1.0000   1.000   1.000   1.000     1.000    1.000
+fermat_base2                        0.9999   0.998   1.000   0.999     0.999    0.000
+logreg / binary                     0.9294   0.214   0.001   0.009     1.000    0.991
+mlp / binary                        0.9296   0.000   0.000   0.000     1.000    1.000
+logreg / binary+div16               0.9296   0.502   0.002   0.027     0.998    0.982
+mlp / binary+div16                  0.9344   0.518   0.997   0.692     0.003    0.596
+logreg / binary+div64               0.9299   0.718   0.009   0.075     0.995    0.982
+mlp / binary+div64                  0.9738   0.729   1.000   0.842     0.478    0.679
+logreg / binary+div256              0.9303   1.000   0.010   0.098     1.000    1.000
+mlp / binary+div256                 0.9999   0.999   1.000   1.000     0.999    1.000
+logreg / binary+div16+fermat        0.9781   0.999   0.690   0.821     0.999    0.688
+mlp / binary+div16+fermat           1.0000   0.999   1.000   1.000     0.999    0.596
+
+'hard rej' = share of 50,135 composites with no prime factor < 100 called composite. A sieve scores ~0 here; primality knowledge scores ~1.
+'psp rej' = share of 109 base-2 Fermat pseudoprimes (composites that pass the Fermat test) called composite.
+total time 387s, process memory now 379 MB
+saved results_A_plain.json

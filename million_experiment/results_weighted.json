@@ -1,0 +1,118 @@
+{
+  "args": {
+    "n_train": 1000000,
+    "n_test": 1000000,
+    "split": "contiguous",
+    "encodings": [
+      "binary",
+      "binary+div64",
+      "sparse"
+    ],
+    "models": [
+      "logreg",
+      "mlp"
+    ],
+    "epochs": 5,
+    "batch": 4096,
+    "lr": 0.001,
+    "pos_weight": true,
+    "hard_spf": 100,
+    "seed": 0,
+    "out": "results_weighted.json"
+  },
+  "results": [
+    {
+      "accuracy": 0.929565,
+      "precision": 0.0,
+      "recall": 0.0,
+      "mcc": 0.0,
+      "hard_rejection": 1.0,
+      "n_hard": 50135,
+      "name": "always_composite"
+    },
+    {
+      "accuracy": 0.931799,
+      "precision": 0.508057070313627,
+      "recall": 1.0,
+      "mcc": 0.6861352419249954,
+      "hard_rejection": 0.0,
+      "n_hard": 50135,
+      "name": "trial_div_50"
+    },
+    {
+      "accuracy": 0.996238,
+      "precision": 0.9492971413938569,
+      "recall": 1.0,
+      "mcc": 0.9723452495625334,
+      "hard_rejection": 0.9249626009773612,
+      "n_hard": 50135,
+      "name": "trial_div_1000"
+    },
+    {
+      "accuracy": 0.577807,
+      "precision": 0.14090936932154596,
+      "recall": 0.9798537658834386,
+      "mcc": 0.2698531740568489,
+      "hard_rejection": 0.01934776104517802,
+      "n_hard": 50135,
+      "name": "logreg / binary",
+      "params": 22,
+      "seconds": 3.3
+    },
+    {
+      "accuracy": 0.571078,
+      "precision": 0.1408471305800955,
+      "recall": 0.9979839568396394,
+      "mcc": 0.27466806103310537,
+      "hard_rejection": 0.0017752069412586018,
+      "n_hard": 50135,
+      "name": "mlp / binary",
+      "params": 71681,
+      "seconds": 29.2
+    },
+    {
+      "accuracy": 0.807015,
+      "precision": 0.2673866828638676,
+      "recall": 1.0,
+      "mcc": 0.4602989310780182,
+      "hard_rejection": 0.005744489877331206,
+      "n_hard": 50135,
+      "name": "logreg / binary+div64",
+      "params": 86,
+      "seconds": 4.3
+    },
+    {
+      "accuracy": 0.973849,
+      "precision": 0.7292464746443584,
+      "recall": 1.0,
+      "mcc": 0.8418615909294532,
+      "hard_rejection": 0.4783883514510821,
+      "n_hard": 50135,
+      "name": "mlp / binary+div64",
+      "params": 88065,
+      "seconds": 39.7
+    },
+    {
+      "accuracy": 0.570435,
+      "precision": 0.14087,
+      "recall": 1.0,
+      "mcc": 0.2752671445743808,
+      "hard_rejection": 0.0,
+      "n_hard": 50135,
+      "name": "logreg / sparse",
+      "params": 1025,
+      "seconds": 14.1
+    },
+    {
+      "accuracy": 0.570435,
+      "precision": 0.14087,
+      "recall": 1.0,
+      "mcc": 0.2752671445743808,
+      "hard_rejection": 0.0,
+      "n_hard": 50135,
+      "name": "mlp / sparse",
+      "params": 328449,
+      "seconds": 85.6
+    }
+  ]
+}

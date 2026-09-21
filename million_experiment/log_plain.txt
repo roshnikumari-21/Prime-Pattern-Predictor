@@ -1,0 +1,59 @@
+train 1,000,000 (7.85% prime, max 1,000,001)  test 1,000,000 (7.04% prime, max 2,000,001)  split=contiguous  bits=21
+stored data: 17 MB
+
+[binary] width 21: batch 0 MB (materialising all would be 0.16 GB)
+  logreg
+    epoch 1/5  loss 0.4056
+    epoch 2/5  loss 0.2962
+    epoch 3/5  loss 0.2848
+    epoch 4/5  loss 0.2781
+    epoch 5/5  loss 0.2724
+  mlp
+    epoch 1/5  loss 0.2405
+    epoch 2/5  loss 0.2176
+    epoch 3/5  loss 0.2173
+    epoch 4/5  loss 0.2171
+    epoch 5/5  loss 0.2171
+
+[binary+div64] width 85: batch 1 MB (materialising all would be 0.63 GB)
+  logreg
+    epoch 1/5  loss 0.3487
+    epoch 2/5  loss 0.2467
+    epoch 3/5  loss 0.2254
+    epoch 4/5  loss 0.2070
+    epoch 5/5  loss 0.1904
+  mlp
+    epoch 1/5  loss 0.1073
+    epoch 2/5  loss 0.0406
+    epoch 3/5  loss 0.0403
+    epoch 4/5  loss 0.0400
+    epoch 5/5  loss 0.0399
+
+[sparse] width 1024: batch 16 MB (materialising all would be 7.63 GB)
+  logreg
+    epoch 1/5  loss 0.6185
+    epoch 2/5  loss 0.4884
+    epoch 3/5  loss 0.4057
+    epoch 4/5  loss 0.3532
+    epoch 5/5  loss 0.3194
+  mlp
+    epoch 1/5  loss 0.2602
+    epoch 2/5  loss 0.2187
+    epoch 3/5  loss 0.2182
+    epoch 4/5  loss 0.2180
+    epoch 5/5  loss 0.2179
+
+method                           acc    prec  recall     MCC  hard rej
+always_composite              0.9296   0.000   0.000   0.000     1.000
+trial_div_50                  0.9318   0.508   1.000   0.686     0.000
+trial_div_1000                0.9962   0.949   1.000   0.972     0.925
+logreg / binary               0.9295   0.095   0.000   0.001     1.000
+mlp / binary                  0.9296   0.000   0.000   0.000     1.000
+logreg / binary+div64         0.9296   0.753   0.001   0.023     1.000
+mlp / binary+div64            0.9738   0.729   1.000   0.842     0.479
+logreg / sparse               0.9296   0.000   0.000   0.000     1.000
+mlp / sparse                  0.9296   0.000   0.000   0.000     1.000
+
+'hard rej' = share of 50,135 composites with no prime factor < 100 called composite. A sieve scores ~0 here; primality knowledge scores ~1.
+total time 152s, process memory now 723 MB
+saved results_plain.json

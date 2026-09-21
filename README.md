@@ -244,6 +244,7 @@ src/primenet/
   verify.py         exactness harness
   train.py          the barrier experiment
 tests/              45 tests
+phase4/             the learned-arithmetic track (GPU; see phase4/README.md)
 ```
 
 ## Honest scoping
@@ -257,5 +258,11 @@ the part that carries the complexity — is entirely inside the network.
 Anticipated objection: *"isn't this just hand-coding an algorithm as a
 network?"* Yes — and the TC⁰ argument says that is the **only** route to an
 exact polynomial-time decider. The barrier track measures what happens when you
-refuse to, and the planned Phase 4 measures how much of the arithmetic can be
-*learned* rather than compiled.
+refuse to, and Phase 4 measures how much of the arithmetic can be *learned*
+rather than compiled.
+
+**Phase 4 is built and ready to run** — see [phase4/](phase4/). It trains a
+transformer on `(a × b) mod n` with a variable modulus, loops that learned
+block in square-and-multiply the way `loopnet.py` loops its compiled one, and
+scores the resulting primality decisions against this same baseline table and
+adversarial suite. Results are not in yet; the numbers go here when they are.

@@ -1,0 +1,126 @@
+train 1,000,000 (7.85% prime, max 1,000,001)  test 1,000,000 (7.04% prime, max 2,000,001)  split=contiguous  bits=21
+stored data: 17 MB
+
+[binary] width 21: batch 0 MB (materialising all would be 0.16 GB)
+  logreg
+C:\Python Projects\Prime Pattern Predictor\million_experiment\run.py:195: UserWarning: To copy construct from a tensor, it is recommended to use sourceTensor.detach().clone() or sourceTensor.detach().clone().requires_grad_(True), rather than torch.tensor(sourceTensor).
+  pos_w = torch.tensor((1 - y_train.float().mean()) / y_train.float().mean())
+    epoch 1/8  loss 1.2537
+    epoch 2/8  loss 1.1960
+    epoch 3/8  loss 1.1502
+    epoch 4/8  loss 1.1110
+    epoch 5/8  loss 1.0771
+    epoch 6/8  loss 1.0477
+    epoch 7/8  loss 1.0223
+    epoch 8/8  loss 1.0003
+  mlp
+    epoch 1/8  loss 0.8700
+    epoch 2/8  loss 0.8392
+    epoch 3/8  loss 0.8366
+    epoch 4/8  loss 0.8352
+    epoch 5/8  loss 0.8348
+    epoch 6/8  loss 0.8343
+    epoch 7/8  loss 0.8337
+    epoch 8/8  loss 0.8326
+
+[binary+div16] width 37: batch 1 MB (materialising all would be 0.28 GB)
+  logreg
+    epoch 1/8  loss 1.1948
+    epoch 2/8  loss 0.9920
+    epoch 3/8  loss 0.8540
+    epoch 4/8  loss 0.7543
+    epoch 5/8  loss 0.6791
+    epoch 6/8  loss 0.6204
+    epoch 7/8  loss 0.5731
+    epoch 8/8  loss 0.5341
+  mlp
+    epoch 1/8  loss 0.3010
+    epoch 2/8  loss 0.2208
+    epoch 3/8  loss 0.2199
+    epoch 4/8  loss 0.2196
+    epoch 5/8  loss 0.2190
+    epoch 6/8  loss 0.2188
+    epoch 7/8  loss 0.2186
+    epoch 8/8  loss 0.2185
+
+[binary+div64] width 85: batch 1 MB (materialising all would be 0.63 GB)
+  logreg
+    epoch 1/8  loss 1.1199
+    epoch 2/8  loss 0.9117
+    epoch 3/8  loss 0.7710
+    epoch 4/8  loss 0.6703
+    epoch 5/8  loss 0.5947
+    epoch 6/8  loss 0.5356
+    epoch 7/8  loss 0.4877
+    epoch 8/8  loss 0.4480
+  mlp
+    epoch 1/8  loss 0.1747
+    epoch 2/8  loss 0.0783
+    epoch 3/8  loss 0.0772
+    epoch 4/8  loss 0.0775
+    epoch 5/8  loss 0.0772
+    epoch 6/8  loss 0.0767
+    epoch 7/8  loss 0.0770
+    epoch 8/8  loss 0.0769
+
+[binary+div256] width 277: batch 4 MB (materialising all would be 2.06 GB)
+  logreg
+    epoch 1/8  loss 1.1312
+    epoch 2/8  loss 0.9027
+    epoch 3/8  loss 0.7506
+    epoch 4/8  loss 0.6438
+    epoch 5/8  loss 0.5648
+    epoch 6/8  loss 0.5038
+    epoch 7/8  loss 0.4549
+    epoch 8/8  loss 0.4145
+  mlp
+    epoch 1/8  loss 0.1077
+    epoch 2/8  loss 0.0002
+    epoch 3/8  loss 0.0001
+    epoch 4/8  loss 0.0000
+    epoch 5/8  loss 0.0000
+    epoch 6/8  loss 0.0000
+    epoch 7/8  loss 0.0000
+    epoch 8/8  loss 0.0000
+
+[binary+div16+fermat] width 38: batch 1 MB (materialising all would be 0.28 GB)
+  logreg
+    epoch 1/8  loss 1.0517
+    epoch 2/8  loss 0.8046
+    epoch 3/8  loss 0.6453
+    epoch 4/8  loss 0.5350
+    epoch 5/8  loss 0.4544
+    epoch 6/8  loss 0.3929
+    epoch 7/8  loss 0.3443
+    epoch 8/8  loss 0.3049
+  mlp
+    epoch 1/8  loss 0.0804
+    epoch 2/8  loss 0.0011
+    epoch 3/8  loss 0.0010
+    epoch 4/8  loss 0.0010
+    epoch 5/8  loss 0.0010
+    epoch 6/8  loss 0.0009
+    epoch 7/8  loss 0.0010
+    epoch 8/8  loss 0.0009
+
+method                                 acc    prec  recall     MCC  hard rej  psp rej
+always_composite                    0.9296   0.000   0.000   0.000     1.000    1.000
+trial_div_50                        0.9318   0.508   1.000   0.686     0.000    0.596
+trial_div_1000                      0.9962   0.949   1.000   0.972     0.925    0.982
+trial_div_1415 (sqrt)               1.0000   1.000   1.000   1.000     1.000    1.000
+fermat_base2                        0.9999   0.998   1.000   0.999     0.999    0.000
+logreg / binary                     0.5717   0.141   0.996   0.274     0.003    0.000
+mlp / binary                        0.5704   0.141   1.000   0.275     0.000    0.000
+logreg / binary+div16               0.9131   0.448   1.000   0.637     0.000    0.532
+mlp / binary+div16                  0.9344   0.518   1.000   0.694     0.000    0.596
+logreg / binary+div64               0.8612   0.337   1.000   0.535     0.042    0.615
+mlp / binary+div64                  0.9738   0.729   1.000   0.842     0.478    0.679
+logreg / binary+div256              0.8456   0.313   1.000   0.511     0.120    0.624
+mlp / binary+div256                 0.9992   0.989   1.000   0.994     0.984    0.982
+logreg / binary+div16+fermat        0.9355   0.522   1.000   0.697     0.016    0.303
+mlp / binary+div16+fermat           1.0000   0.999   1.000   1.000     0.999    0.596
+
+'hard rej' = share of 50,135 composites with no prime factor < 100 called composite. A sieve scores ~0 here; primality knowledge scores ~1.
+'psp rej' = share of 109 base-2 Fermat pseudoprimes (composites that pass the Fermat test) called composite.
+total time 302s, process memory now 378 MB
+saved results_A_weighted.json
