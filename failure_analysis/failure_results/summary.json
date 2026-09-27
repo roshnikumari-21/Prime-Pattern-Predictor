@@ -1,0 +1,940 @@
+{
+  "args": {
+    "bits": 24,
+    "div": 64,
+    "hidden": 256,
+    "n_train": 300000,
+    "epochs": 8,
+    "mine_rounds": 3,
+    "mine_pool": 300000,
+    "mine_max": 40000,
+    "mine_epochs": 3,
+    "test_random": 300000,
+    "test_primes": 60000,
+    "test_semiprimes": 30000,
+    "lr": 0.001,
+    "batch": 1024,
+    "seed": 0,
+    "out_dir": "C:\\Python Projects\\Prime Pattern Predictor\\failure_analysis\\failure_results",
+    "quick": false
+  },
+  "device": "cpu",
+  "model_params": 88833,
+  "feature_primes_up_to": 311,
+  "special_counts": {
+    "fermat_psp2": 944,
+    "strong_psp2": 210,
+    "carmichael": 130
+  },
+  "test_size": 388415,
+  "test_by_source": [
+    {
+      "source": "random",
+      "tested": 297393,
+      "wrong": 9810,
+      "fail_rate": 0.0329866540234639
+    },
+    {
+      "source": "small_numbers",
+      "tested": 4910,
+      "wrong": 0,
+      "fail_rate": 0.0
+    },
+    {
+      "source": "pseudoprimes",
+      "tested": 914,
+      "wrong": 269,
+      "fail_rate": 0.29431072210065645
+    },
+    {
+      "source": "prime_powers",
+      "tested": 627,
+      "wrong": 490,
+      "fail_rate": 0.7814992025518341
+    },
+    {
+      "source": "special_forms",
+      "tested": 19,
+      "wrong": 0,
+      "fail_rate": 0.0
+    },
+    {
+      "source": "extra_primes",
+      "tested": 57256,
+      "wrong": 0,
+      "fail_rate": 0.0
+    },
+    {
+      "source": "hard_semiprimes",
+      "tested": 27296,
+      "wrong": 27296,
+      "fail_rate": 1.0
+    }
+  ],
+  "mining_log": [
+    {
+      "round": 0,
+      "pool": 293138,
+      "n": 293138,
+      "accuracy": 0.9688133234176395,
+      "precision": 0.664082307550983,
+      "recall": 1.0,
+      "mcc": 0.8012558977346239,
+      "false_pos": 9142,
+      "false_neg": 0,
+      "added": 9142
+    },
+    {
+      "round": 1,
+      "pool": 292994,
+      "n": 292994,
+      "accuracy": 0.9683167573397408,
+      "precision": 0.6601376583437065,
+      "recall": 1.0,
+      "mcc": 0.7986556284812928,
+      "false_pos": 9283,
+      "false_neg": 0,
+      "added": 9283
+    },
+    {
+      "round": 2,
+      "pool": 293054,
+      "n": 293054,
+      "accuracy": 0.9686201177939902,
+      "precision": 0.6599112426035503,
+      "recall": 1.0,
+      "mcc": 0.798661786544082,
+      "false_pos": 9196,
+      "false_neg": 0,
+      "added": 9196
+    },
+    {
+      "round": 3,
+      "pool": 293158,
+      "n": 293158,
+      "accuracy": 0.9684436379017458,
+      "precision": 0.6582816193853428,
+      "recall": 1.0,
+      "mcc": 0.7975989779880012,
+      "false_pos": 9251,
+      "false_neg": 0
+    }
+  ],
+  "headline_natural_density": {
+    "learned model": {
+      "n": 297393,
+      "accuracy": 0.9670133459765361,
+      "precision": 0.6596231914229208,
+      "recall": 1.0,
+      "mcc": 0.797733351845093,
+      "false_pos": 9810,
+      "false_neg": 0
+    },
+    "sieve: trial division by the same 64 primes": {
+      "n": 297393,
+      "accuracy": 0.9670133459765361,
+      "precision": 0.6596231914229208,
+      "recall": 1.0,
+      "mcc": 0.797733351845093,
+      "false_pos": 9810,
+      "false_neg": 0
+    },
+    "always 'composite'": {
+      "n": 297393,
+      "accuracy": 0.93607448729459,
+      "precision": 0.0,
+      "recall": 0.0,
+      "mcc": 0.0,
+      "false_pos": 0,
+      "false_neg": 19011
+    }
+  },
+  "typical_fail_rate": {
+    "prime": 0.0,
+    "composite": 0.0352393473715973
+  },
+  "composites_called_prime": [
+    {
+      "type": "NO factor <= 311 (sieve blind spot)",
+      "class": "composite",
+      "meaning": "no prime factor among the model's 311-and-below divisibility features",
+      "tested": 37865,
+      "model_wrong": 37865,
+      "model_fail_rate": 1.0,
+      "sieve_fail_rate": 1.0,
+      "vs_typical": 28.37737003058104,
+      "examples": [
+        "97969=313^2",
+        "5750473=349*16477",
+        "9328661=1931*4831",
+        "12309901=953*12917",
+        "14761787=3673*4019",
+        "16777207=4093*4099"
+      ]
+    },
+    {
+      "type": "semiprime p*q, both > 311",
+      "class": "composite",
+      "meaning": "product of two primes both beyond the feature primes",
+      "tested": 37365,
+      "model_wrong": 37365,
+      "model_fail_rate": 1.0,
+      "sieve_fail_rate": 1.0,
+      "vs_typical": 28.37737003058104,
+      "examples": [
+        "99221=313*317",
+        "5850991=401*14591",
+        "9403939=461*20399",
+        "12353179=1987*6217",
+        "14780791=1061*13931",
+        "16777207=4093*4099"
+      ]
+    },
+    {
+      "type": "smallest factor > 1000",
+      "class": "composite",
+      "meaning": "every prime factor exceeds 1000",
+      "tested": 26220,
+      "model_wrong": 26220,
+      "model_fail_rate": 1.0,
+      "sieve_fail_rate": 1.0,
+      "vs_typical": 28.37737003058104,
+      "examples": [
+        "1018081=1009^2",
+        "7298411=2551*2861",
+        "10517911=3169*3319",
+        "13067779=1021*12799",
+        "15112649=2111*7159",
+        "16777207=4093*4099"
+      ]
+    },
+    {
+      "type": "balanced semiprime (RSA-like)",
+      "class": "composite",
+      "meaning": "p*q with p >= sqrt(n)/4: both factors near sqrt(n)",
+      "tested": 31460,
+      "model_wrong": 30672,
+      "model_fail_rate": 0.9749523204068659,
+      "sieve_fail_rate": 0.9749523204068659,
+      "vs_typical": 27.66658275835924,
+      "examples": [
+        "99221=313*317",
+        "5559973=1123*4951",
+        "9264083=1997*4639",
+        "12316757=2069*5953",
+        "14792369=2749*5381",
+        "16777207=4093*4099"
+      ]
+    },
+    {
+      "type": "prime square p^2",
+      "class": "composite",
+      "meaning": "e.g. 49, 121, 169",
+      "tested": 564,
+      "model_wrong": 500,
+      "model_fail_rate": 0.8865248226950354,
+      "sieve_fail_rate": 0.8865248226950354,
+      "vs_typical": 25.15724293491227,
+      "examples": [
+        "97969=313^2",
+        "954529=977^2",
+        "2879809=1697^2",
+        "6046681=2459^2",
+        "10896601=3301^2",
+        "16752649=4093^2"
+      ]
+    },
+    {
+      "type": "perfect square (any)",
+      "class": "composite",
+      "meaning": "n = m^2",
+      "tested": 704,
+      "model_wrong": 500,
+      "model_fail_rate": 0.7102272727272727,
+      "sieve_fail_rate": 0.7102272727272727,
+      "vs_typical": 20.154382123992217,
+      "examples": [
+        "97969=313^2",
+        "954529=977^2",
+        "2879809=1697^2",
+        "6046681=2459^2",
+        "10896601=3301^2",
+        "16752649=4093^2"
+      ]
+    },
+    {
+      "type": "strong pseudoprime base 2",
+      "class": "composite",
+      "meaning": "composite, yet passes Miller-Rabin with base 2 alone",
+      "tested": 210,
+      "model_wrong": 128,
+      "model_fail_rate": 0.6095238095238096,
+      "sieve_fail_rate": 0.6095238095238096,
+      "vs_typical": 17.296682685306543,
+      "examples": [
+        "390937=313*1249",
+        "1811573=389*4657",
+        "4188889=431*9719",
+        "7462001=911*8191",
+        "11585293=2153*5381",
+        "16773121=433*38737"
+      ]
+    },
+    {
+      "type": "product of twin primes p(p+2)",
+      "class": "composite",
+      "meaning": "e.g. 35 = 5*7, 143 = 11*13",
+      "tested": 19,
+      "model_wrong": 11,
+      "model_fail_rate": 0.5789473684210527,
+      "sieve_fail_rate": 0.5789473684210527,
+      "vs_typical": 16.42900370191534,
+      "examples": [
+        "176399=419*421",
+        "10575503=3251*3253",
+        "13483583=3671*3673",
+        "15444899=3929*3931",
+        "16160399=4019*4021",
+        "16744463=4091*4093"
+      ]
+    },
+    {
+      "type": "semiprime p*q (any)",
+      "class": "composite",
+      "meaning": "product of two distinct primes",
+      "tested": 84409,
+      "model_wrong": 37365,
+      "model_fail_rate": 0.4426660664147188,
+      "sieve_fail_rate": 0.4426660664147188,
+      "vs_typical": 12.561698766632238,
+      "examples": [
+        "99221=313*317",
+        "5850991=401*14591",
+        "9403939=461*20399",
+        "12353179=1987*6217",
+        "14780791=1061*13931",
+        "16777207=4093*4099"
+      ]
+    },
+    {
+      "type": "Fermat pseudoprime base 2",
+      "class": "composite",
+      "meaning": "composite, yet 2^(n-1) = 1 mod n",
+      "tested": 944,
+      "model_wrong": 275,
+      "model_fail_rate": 0.2913135593220339,
+      "sieve_fail_rate": 0.2913135593220339,
+      "vs_typical": 8.266712667806978,
+      "examples": [
+        "226801=337*673",
+        "1809697=673*2689",
+        "4101637=1013*4049",
+        "7017193=937*7489",
+        "11367137=2753*4129",
+        "16773121=433*38737"
+      ]
+    },
+    {
+      "type": "squarefree composite",
+      "class": "composite",
+      "meaning": "no repeated prime factor",
+      "tested": 192450,
+      "model_wrong": 37365,
+      "model_fail_rate": 0.19415432579890882,
+      "sieve_fail_rate": 0.19415432579890882,
+      "vs_typical": 5.509589146233623,
+      "examples": [
+        "99221=313*317",
+        "5850991=401*14591",
+        "9403939=461*20399",
+        "12353179=1987*6217",
+        "14780791=1061*13931",
+        "16777207=4093*4099"
+      ]
+    },
+    {
+      "type": "within 64 of a power of 2",
+      "class": "composite",
+      "meaning": "binary digits mostly all-0 or all-1",
+      "tested": 739,
+      "model_wrong": 1,
+      "model_fail_rate": 0.0013531799729364006,
+      "sieve_fail_rate": 0.0013531799729364006,
+      "vs_typical": 0.038399688809987884,
+      "examples": [
+        "16777207=4093*4099"
+      ]
+    },
+    {
+      "type": "4 or more prime factors",
+      "class": "composite",
+      "meaning": "counted with multiplicity",
+      "tested": 152293,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": 0.0,
+      "examples": []
+    },
+    {
+      "type": "even composite",
+      "class": "composite",
+      "meaning": "divisible by 2",
+      "tested": 151087,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": 0.0,
+      "examples": []
+    },
+    {
+      "type": "smallest factor 3..7",
+      "class": "composite",
+      "meaning": "odd, but divisible by 3, 5 or 7",
+      "tested": 82458,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": 0.0,
+      "examples": []
+    },
+    {
+      "type": "exactly 3 prime factors",
+      "class": "composite",
+      "meaning": "counted with multiplicity",
+      "tested": 74226,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": 0.0,
+      "examples": []
+    },
+    {
+      "type": "smallest factor 11..311",
+      "class": "composite",
+      "meaning": "smallest prime factor is one of the model's divisibility features",
+      "tested": 40082,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": 0.0,
+      "examples": []
+    },
+    {
+      "type": "composite < 1000",
+      "class": "composite",
+      "meaning": "small numbers",
+      "tested": 830,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": 0.0,
+      "examples": []
+    },
+    {
+      "type": "Carmichael number",
+      "class": "composite",
+      "meaning": "composite that passes Fermat's test for every coprime base",
+      "tested": 130,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": 0.0,
+      "examples": []
+    },
+    {
+      "type": "higher prime power p^k, k>=3",
+      "class": "composite",
+      "meaning": "e.g. 8, 27, 125, 343",
+      "tested": 119,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": 0.0,
+      "examples": []
+    },
+    {
+      "type": "2^k + 1 (composite)",
+      "class": "composite",
+      "meaning": "e.g. 33, 65, 129",
+      "tested": 18,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": 0.0,
+      "examples": []
+    },
+    {
+      "type": "2^k - 1 (composite Mersenne)",
+      "class": "composite",
+      "meaning": "e.g. 2047 = 23*89",
+      "tested": 16,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": 0.0,
+      "examples": []
+    }
+  ],
+  "primes_called_composite": [
+    {
+      "type": "prime = 1 mod 4",
+      "class": "prime",
+      "meaning": "sum of two squares",
+      "tested": 38580,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": null,
+      "examples": []
+    },
+    {
+      "type": "prime = 3 mod 4",
+      "class": "prime",
+      "meaning": "",
+      "tested": 38342,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": null,
+      "examples": []
+    },
+    {
+      "type": "twin prime",
+      "class": "prime",
+      "meaning": "p-2 or p+2 is also prime",
+      "tested": 13308,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": null,
+      "examples": []
+    },
+    {
+      "type": "Sophie Germain prime",
+      "class": "prime",
+      "meaning": "2p+1 is also prime",
+      "tested": 6336,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": null,
+      "examples": []
+    },
+    {
+      "type": "safe prime",
+      "class": "prime",
+      "meaning": "(p-1)/2 is also prime",
+      "tested": 3480,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": null,
+      "examples": []
+    },
+    {
+      "type": "prime < 1000",
+      "class": "prime",
+      "meaning": "small numbers",
+      "tested": 168,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": null,
+      "examples": []
+    },
+    {
+      "type": "within 64 of a power of 2",
+      "class": "prime",
+      "meaning": "binary digits mostly all-0 or all-1",
+      "tested": 150,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": null,
+      "examples": []
+    },
+    {
+      "type": "palindromic prime (base 10)",
+      "class": "prime",
+      "meaning": "e.g. 131, 10301",
+      "tested": 71,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": null,
+      "examples": []
+    },
+    {
+      "type": "small prime <= 311 (a feature prime)",
+      "class": "prime",
+      "meaning": "the prime is itself one of the divisibility features",
+      "tested": 64,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": null,
+      "examples": []
+    },
+    {
+      "type": "dense-binary prime (<= 1 zero-bit)",
+      "class": "prime",
+      "meaning": "e.g. 2^k - 1, 2^k - 2^j - 1",
+      "tested": 38,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": null,
+      "examples": []
+    },
+    {
+      "type": "sparse-binary prime (<= 3 one-bits)",
+      "class": "prime",
+      "meaning": "e.g. 2^k + 1, 2^k + 2^j + 1",
+      "tested": 33,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": null,
+      "examples": []
+    },
+    {
+      "type": "Mersenne prime 2^k - 1",
+      "class": "prime",
+      "meaning": "3, 7, 31, 127, 8191, ...",
+      "tested": 7,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": null,
+      "examples": []
+    },
+    {
+      "type": "Fermat prime 2^(2^k) + 1",
+      "class": "prime",
+      "meaning": "3, 5, 17, 257, 65537",
+      "tested": 5,
+      "model_wrong": 0,
+      "model_fail_rate": 0.0,
+      "sieve_fail_rate": 0.0,
+      "vs_typical": null,
+      "examples": []
+    }
+  ],
+  "by_bit_length": [
+    {
+      "bits": 2,
+      "prime_tested": 2,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 0,
+      "composite_fail_rate": null
+    },
+    {
+      "bits": 3,
+      "prime_tested": 2,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 2,
+      "composite_fail_rate": 0.0
+    },
+    {
+      "bits": 4,
+      "prime_tested": 2,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 6,
+      "composite_fail_rate": 0.0
+    },
+    {
+      "bits": 5,
+      "prime_tested": 5,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 11,
+      "composite_fail_rate": 0.0
+    },
+    {
+      "bits": 6,
+      "prime_tested": 7,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 25,
+      "composite_fail_rate": 0.0
+    },
+    {
+      "bits": 7,
+      "prime_tested": 13,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 51,
+      "composite_fail_rate": 0.0
+    },
+    {
+      "bits": 8,
+      "prime_tested": 23,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 105,
+      "composite_fail_rate": 0.0
+    },
+    {
+      "bits": 9,
+      "prime_tested": 43,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 213,
+      "composite_fail_rate": 0.0
+    },
+    {
+      "bits": 10,
+      "prime_tested": 75,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 437,
+      "composite_fail_rate": 0.0
+    },
+    {
+      "bits": 11,
+      "prime_tested": 137,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 887,
+      "composite_fail_rate": 0.0
+    },
+    {
+      "bits": 12,
+      "prime_tested": 255,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 1793,
+      "composite_fail_rate": 0.0
+    },
+    {
+      "bits": 13,
+      "prime_tested": 123,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 860,
+      "composite_fail_rate": 0.0
+    },
+    {
+      "bits": 14,
+      "prime_tested": 50,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 153,
+      "composite_fail_rate": 0.0
+    },
+    {
+      "bits": 15,
+      "prime_tested": 110,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 316,
+      "composite_fail_rate": 0.0
+    },
+    {
+      "bits": 16,
+      "prime_tested": 224,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 568,
+      "composite_fail_rate": 0.0
+    },
+    {
+      "bits": 17,
+      "prime_tested": 340,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 1105,
+      "composite_fail_rate": 0.009954751131221719
+    },
+    {
+      "bits": 18,
+      "prime_tested": 740,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 2201,
+      "composite_fail_rate": 0.030895047705588367
+    },
+    {
+      "bits": 19,
+      "prime_tested": 1434,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 4442,
+      "composite_fail_rate": 0.038946420531292214
+    },
+    {
+      "bits": 20,
+      "prime_tested": 2817,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 8981,
+      "composite_fail_rate": 0.050551163567531456
+    },
+    {
+      "bits": 21,
+      "prime_tested": 5258,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 18093,
+      "composite_fail_rate": 0.06499751285027358
+    },
+    {
+      "bits": 22,
+      "prime_tested": 9942,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 36316,
+      "composite_fail_rate": 0.08249807247494217
+    },
+    {
+      "bits": 23,
+      "prime_tested": 18842,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 75730,
+      "composite_fail_rate": 0.10718341476297372
+    },
+    {
+      "bits": 24,
+      "prime_tested": 36479,
+      "prime_fail_rate": 0.0,
+      "composite_tested": 159197,
+      "composite_fail_rate": 0.15622153683800574
+    }
+  ],
+  "most_confident_mistakes": [
+    {
+      "n": 139129,
+      "truth": "composite",
+      "factors": "373^2",
+      "prob_prime": 0.9447197914123535
+    },
+    {
+      "n": 167281,
+      "truth": "composite",
+      "factors": "409^2",
+      "prob_prime": 0.9437955021858215
+    },
+    {
+      "n": 187489,
+      "truth": "composite",
+      "factors": "433^2",
+      "prob_prime": 0.9433908462524414
+    },
+    {
+      "n": 173323,
+      "truth": "composite",
+      "factors": "353*491",
+      "prob_prime": 0.9430634379386902
+    },
+    {
+      "n": 177241,
+      "truth": "composite",
+      "factors": "421^2",
+      "prob_prime": 0.9426122307777405
+    },
+    {
+      "n": 135529,
+      "truth": "composite",
+      "factors": "313*433",
+      "prob_prime": 0.942527174949646
+    },
+    {
+      "n": 194393,
+      "truth": "composite",
+      "factors": "349*557",
+      "prob_prime": 0.9412605166435242
+    },
+    {
+      "n": 175561,
+      "truth": "composite",
+      "factors": "419^2",
+      "prob_prime": 0.9412593841552734
+    },
+    {
+      "n": 191819,
+      "truth": "composite",
+      "factors": "433*443",
+      "prob_prime": 0.9409370422363281
+    },
+    {
+      "n": 109561,
+      "truth": "composite",
+      "factors": "331^2",
+      "prob_prime": 0.9408546090126038
+    },
+    {
+      "n": 323657,
+      "truth": "composite",
+      "factors": "317*1021",
+      "prob_prime": 0.9407867789268494
+    },
+    {
+      "n": 241001,
+      "truth": "composite",
+      "factors": "401*601",
+      "prob_prime": 0.9407654404640198
+    },
+    {
+      "n": 124609,
+      "truth": "composite",
+      "factors": "353^2",
+      "prob_prime": 0.9375478625297546
+    },
+    {
+      "n": 537289,
+      "truth": "composite",
+      "factors": "733^2",
+      "prob_prime": 0.9365536570549011
+    },
+    {
+      "n": 124573,
+      "truth": "composite",
+      "factors": "347*359",
+      "prob_prime": 0.9355114698410034
+    },
+    {
+      "n": 176399,
+      "truth": "composite",
+      "factors": "419*421",
+      "prob_prime": 0.9353861212730408
+    },
+    {
+      "n": 147431,
+      "truth": "composite",
+      "factors": "379*389",
+      "prob_prime": 0.9353198409080505
+    },
+    {
+      "n": 128881,
+      "truth": "composite",
+      "factors": "359^2",
+      "prob_prime": 0.9336011409759521
+    },
+    {
+      "n": 120409,
+      "truth": "composite",
+      "factors": "347^2",
+      "prob_prime": 0.9333951473236084
+    },
+    {
+      "n": 172327,
+      "truth": "composite",
+      "factors": "389*443",
+      "prob_prime": 0.9324969053268433
+    },
+    {
+      "n": 134689,
+      "truth": "composite",
+      "factors": "367^2",
+      "prob_prime": 0.9321435689926147
+    },
+    {
+      "n": 146689,
+      "truth": "composite",
+      "factors": "383^2",
+      "prob_prime": 0.932142972946167
+    },
+    {
+      "n": 158579,
+      "truth": "composite",
+      "factors": "347*457",
+      "prob_prime": 0.9318623542785645
+    },
+    {
+      "n": 104927,
+      "truth": "composite",
+      "factors": "317*331",
+      "prob_prime": 0.9312818646430969
+    },
+    {
+      "n": 269677,
+      "truth": "composite",
+      "factors": "479*563",
+      "prob_prime": 0.9310788512229919
+    }
+  ],
+  "seconds": 116.8
+}
