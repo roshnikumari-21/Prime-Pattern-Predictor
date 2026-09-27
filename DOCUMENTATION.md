@@ -352,24 +352,159 @@ second**. Small numbers are much faster. This is a known limitation — see 6.2.
 
 Ordered by how much each matters.
 
-### 6.1 Train the network instead of constructing it — **highest priority**
+### 6.1 Train the network instead of constructing it — **DONE at 8-bit**
 
-**Status: not started. This is the real gap.**
+**Status: succeeded. The answer to "did you train it?" is now yes.**
 
-Right now the 100%-accurate network is *built by hand* — Miller–Rabin translated
-into weights. It is frozen, exact, and genuinely a neural network, but it was
-never *trained*. If your prof asks "did you train it?", today the answer is no.
+The exact network was originally *built by hand*. It is now also **learned**, and
+the learned version is exact too. Four results:
 
-The plan: train the small modular-multiply block from data as a supervised task
-(`(a, b, m) → a·b mod m`), then freeze it and slot it into the loop. There is
-published precedent that transformers *can* learn modular arithmetic.
+**Level 0 — can gradient descent find the constructed weights?** Randomly
+initialise the shift matrix and train it to reproduce addition, with the
+threshold gates in differentiable straight-through mode. **3 of 5 seeds recover
+the solution exactly (100%)**, the other two at 0.997 / 0.999. So the
+constructed optimum is reachable by SGD.
 
-One thing to expect: because the block runs ~k times in sequence, a single
-mistake ruins the answer. If the block is right 99.9% of the time, over 64 steps
-the whole thing is right only ~94% of the time. Getting to *exact* needs the
-block essentially perfect. **If it falls short, that gap is itself a
-publishable finding** about learned versus compiled arithmetic — so this cannot
-really fail, it can only produce a different result.
+**Level 1a — learn the whole `(a·b) mod m` in one forward pass? No.** It sits at
+chance even at 8-bit with a *fixed* modulus (exact-match 0.017 vs a 0.004
+chance floor). A fixed-modulus 8-bit table is something a transformer should
+memorise trivially, so the fixed-modulus control is what establishes this as a
+property of the framing rather than a bug. The mistake was asking a network to
+be **deep in a single step**.
+
+**Level 1b — learn the shallow inner-loop block instead, and get depth by
+looping it.** The block learns `(a + b) mod m`, the constant-depth primitive the
+TC⁰ argument points at. Result:
+
+| measurement | value |
+|---|---|
+| sampled exact-match (500,000 triples) | **1.000000**, ε = 0 |
+| **exhaustive** over every `(a, b, m)`, m ≤ 255 | **0 wrong of 2,796,159** |
+
+Not "99.99%" — **provably correct on its entire input domain**.
+
+**Composition — the learned block inside the loop.** Substituted for `mod_add`
+in `MillerRabinLoopNet`, so one learned function carries the whole modular
+exponentiation:
+
+| measurement | value |
+|---|---|
+| learned-block invocations per decision | **352** |
+| accuracy / precision / recall / MCC | **1.000000** |
+| disagreements over every 8-bit n | **0 / 256** |
+
+**A learned neural block, invoked 352 times in sequence, is an exact primality
+decider.** That fills the last cell of the 2×2:
+
+|  | constructed | **trained** |
+|---|---|---|
+| **fixed depth** | n/a (TC⁰ forbids it) | fails — MCC 0.370 |
+| **looped, depth ∝ k** | exact — MCC 1.000 | **exact — MCC 1.000** |
+
+The contrast between 1a and 1b is the finding, and it restates the thesis with
+the arithmetic supplied by gradient descent rather than by hand: **a network
+asked to be deep in one step fails; a shallow network looped many times
+succeeds.**
+
+**Update — the ceiling was broken.** The 16-bit failure described below was
+diagnosed as carry propagation across limbs, not primality, and fixing it the
+way the thesis prescribes worked. See §6.1b. The failure analysis is kept
+because it is what pointed at the fix.
+
+**The original scaling boundary — where it stopped working.** The first 16-bit
+run **failed**. Multi-limb operands reintroduce the carry chain that the
+single-limb 8-bit block avoided:
+
+| | 8-bit (1 limb) | 16-bit (3 limbs) |
+|---|---|---|
+| block ε, sampled | **0.000** | 0.165 |
+| block exhaustive exact-match | **1.000** | 0.767 |
+| block calls per decision (M) | 352 | 797 |
+| **composed accuracy** | **1.000** | 0.855 |
+| **composed MCC** | **1.000** | **0.168** |
+| composed recall | 1.000 | **0.170** |
+
+Two things to take from this, both worth presenting.
+
+**1. The 16-bit model is a failure wearing an 85% accuracy badge.** It answers
+"not prime" for almost everything (recall 0.170) and still scores 85.5%
+accuracy, because most numbers are composite. This project spent its whole
+first phase arguing that accuracy is a misleading metric for primality — and
+then its own model reproduced the effect unprompted. It is the single clearest
+illustration of the point in the repo.
+
+**2. Errors do not compound independently, and our own prediction was wrong.**
+The plan predicted end-to-end survival of `(1−ε)^M`. With ε = 0.165 and M = 797
+that predicts **0.000000**. Measured: **0.855**. The naive model fails because
+Miller–Rabin is asymmetric — a corrupted intermediate is almost never exactly 1
+or n−1, so a corrupted run answers "composite", which is right most of the time
+by luck. Errors are absorbed into the majority class instead of accumulating.
+
+This is worth reporting precisely because the independent-compounding model is
+the one everyone reaches for first, this project included. It is stated as a
+prediction in §6.1's original plan and measured as false here.
+
+### 6.1b The fix — per-digit blocks, and the ceiling broken
+
+The diagnosis above pointed at the fix, and the fix is the thesis applied to
+itself: **when something needs depth, add another loop, don't widen the block.**
+
+So the learned unit shrank from a whole modular addition to a **single digit
+position**:
+
+```
+add: (digit_a, digit_b, carry_in)  -> (digit_out, carry_out)
+sub: (digit_a, digit_b, borrow_in) -> (digit_out, borrow_out)
+```
+
+and the carry chain became an explicit loop over the digits.
+
+Two properties the previous design lacked:
+
+**The domain is finite and tiny.** `256 × 256 × 2` = **131,072 cases**. Small
+enough to train on the whole input space and — far more importantly — to
+**verify on the whole input space**. Both blocks reach **0 wrong out of
+131,072**. Exactness stops being a statistical estimate over samples and
+becomes a counted fact.
+
+**The block is bit-length agnostic.** It never sees a whole number, only one
+digit and a carry. So **one trained pair works at every bit-length**; scaling
+costs loop iterations, not retraining.
+
+| bits | limbs | bases | tested | **wrong** |
+|---|---|---|---|---|
+| 8 | 2 | 1 | 1,000 random | **0** |
+| 12 | 3 | 2 | 1,000 random | **0** |
+| 16 | 3 | 2 | 1,000 random | **0** |
+| 24 | 4 | 3 | 1,000 random | **0** |
+| **32** | **5** | **3** | **600 random** | **0** |
+
+At 32-bit the adversarial suite is clean too — the sets where every learned
+classifier in the feature ladder scored at chance:
+
+| adversarial set | tested | wrong |
+|---|---|---|
+| Carmichael numbers | 86 | **0** |
+| base-2 strong pseudoprimes | 68 | **0** |
+| hard composites (no factor < 10⁴) | 400 | **0** |
+| large semiprimes | 400 | **0** |
+
+**The 16-bit collapse (MCC 0.168) became MCC 1.000 purely by restructuring
+where the depth goes** — same thesis, same loop machinery, a smaller learned
+unit and one more loop.
+
+**Honest scoping.** A function on 131,072 inputs is a finite table, and
+learning it is closer to memorisation than generalisation. That is *not* the
+interesting part and should not be oversold. The interesting part is that
+**looping a memorised digit step yields an exact decider over input spaces
+astronomically larger than anything trained on** — 32-bit spans 4 billion
+integers, and the blocks only ever saw 131,072 cases. That gap is the depth
+claim, demonstrated.
+
+**So the honest summary of the trained track**: exact from 8 to 32 bits,
+adversarial sets included, from one pair of blocks trained once. The obstacle
+that stopped the previous design was the multi-limb carry chain, and adding a
+loop for it removed the ceiling entirely.
 
 ### 6.2 Make it faster — medium priority
 

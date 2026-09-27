@@ -1,0 +1,19 @@
+[
+  {
+    "bits": 32,
+    "limbs": 5,
+    "bases": 3,
+    "random_n": 600,
+    "random_wrong": 0,
+    "seconds": 68.5,
+    "examples": [],
+    "adv_carmichael_n": 86,
+    "adv_carmichael_wrong": 0,
+    "adv_strong_pseudoprimes_2_n": 68,
+    "adv_strong_pseudoprimes_2_wrong": 0,
+    "adv_hard_composites_n": 400,
+    "adv_hard_composites_wrong": 0,
+    "adv_large_semiprimes_n": 400,
+    "adv_large_semiprimes_wrong": 0
+  }
+]

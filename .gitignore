@@ -9,3 +9,5 @@ venv/
 wandb/
 *.pt
 *.npz
+runs/
+*.log

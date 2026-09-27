@@ -188,6 +188,107 @@ room to memorise.
 
 ---
 
+### The trained network — the 2×2 completed
+
+The deliverable above was *constructed*. It is now also **learned**, and the
+learned version is exact too.
+
+| level | question | result |
+|---|---|---|
+| **0** | can SGD find the constructed weights? | **yes** — 3/5 seeds recover them exactly |
+| **1a** | learn all of `(a·b) mod m` in one pass? | **no** — at chance even with a fixed 8-bit modulus |
+| **1b** | learn the shallow inner-loop block? | **yes** — ε = 0, **0 wrong of 2,796,159** exhaustively |
+| **compose** | does it survive 352 chained calls? | **yes** — MCC 1.000, **0 / 256** disagreements |
+
+|  | constructed | **trained** |
+|---|---|---|
+| **fixed depth** | n/a (TC⁰ forbids it) | fails — MCC 0.370 |
+| **looped, depth ∝ k** | exact — MCC 1.000 | **exact — MCC 1.000** |
+
+**A learned neural block, invoked 352 times in sequence, is an exact primality
+decider.** The 1a-vs-1b contrast is the thesis restated with the arithmetic
+supplied by gradient descent: *a network asked to be deep in one step fails; a
+shallow network looped many times succeeds.*
+
+#### Breaking the ceiling — per-digit blocks
+
+The 16-bit failure below was diagnosed as **carry propagation across limbs**,
+not primality. The fix follows the project's own thesis: when something needs
+depth, add **another loop**, don't widen the block. So the learned unit shrank
+from a whole modular addition to a **single digit position**:
+
+```
+add: (digit_a, digit_b, carry_in)  -> (digit_out, carry_out)
+sub: (digit_a, digit_b, borrow_in) -> (digit_out, borrow_out)
+```
+
+That domain is only **131,072 cases**, small enough to train on *all* of it and
+**verify on all of it**. Both blocks reach **0 wrong out of 131,072** —
+exactness as a counted fact, not a sampled estimate.
+
+And because a block never sees a whole number, **one trained pair works at every
+bit-length**. Scaling costs loop iterations, not retraining:
+
+| bits | limbs | bases | tested | **wrong** |
+|---|---|---|---|---|
+| 8 | 2 | 1 | 1,000 random | **0** |
+| 12 | 3 | 2 | 1,000 random | **0** |
+| 16 | 3 | 2 | 1,000 random | **0** |
+| 24 | 4 | 3 | 1,000 random | **0** |
+| **32** | **5** | **3** | **600 random** | **0** |
+
+At 32-bit the adversarial suite is also clean — the sets where *every* learned
+classifier in the feature ladder scored at chance:
+
+| adversarial set | tested | wrong |
+|---|---|---|
+| Carmichael numbers | 86 | **0** |
+| base-2 strong pseudoprimes | 68 | **0** |
+| hard composites (no factor < 10⁴) | 400 | **0** |
+| large semiprimes | 400 | **0** |
+
+**A learned network, exact from 8 to 32 bits — a 4× extension of the previous
+ceiling — from one pair of blocks trained once.** The earlier 16-bit collapse
+(MCC 0.168) becomes MCC 1.000 purely by restructuring *where* the depth goes.
+
+#### The earlier ceiling, and why it happened
+
+The 16-bit run is the real scaling test: multi-limb operands reintroduce the
+carry chain the single-limb 8-bit block avoided. It **fails**, and how it fails
+is the most instructive result here.
+
+| | 8-bit (1 limb) | 16-bit (3 limbs) |
+|---|---|---|
+| block ε, sampled | **0.000** | 0.165 |
+| block exhaustive exact-match | **1.000** (0/2,796,159 wrong) | 0.767 |
+| block calls per decision (M) | 352 | 797 |
+| **composed accuracy** | **1.000** | 0.855 |
+| **composed MCC** | **1.000** | **0.168** |
+| composed recall | 1.000 | **0.170** |
+
+**A composed model at 85.5% accuracy and MCC 0.168.** It answers "not prime"
+for almost everything — recall 0.170 — and still scores 85% accuracy, because
+most numbers are composite. This is the project's own thesis about accuracy,
+reproduced by its own model: *the accuracy number is meaningless and the MCC
+tells the truth.*
+
+**Errors do not compound independently.** Naive `(1−ε)^M` with ε = 0.165 and
+M = 797 predicts **0.000000**; measured accuracy is **0.855**. The prediction is
+wrong because Miller–Rabin is asymmetric — a corrupted intermediate value is
+almost never equal to 1 or n−1, so a corrupted run says "composite", which is
+right most of the time by luck. Errors get absorbed into the majority class
+rather than accumulating. Worth stating plainly, since the naive compounding
+model is the one everybody reaches for first (this project included).
+
+So: the learned route is **exact at 8-bit and breaks at 16-bit**, and the
+obstacle is specifically the multi-limb carry chain, not primality.
+
+```bash
+python -m primenet.recover     --sweep-temperature      # level 0
+python -m primenet.train_block --bits 8 --limb-bits 8   # level 1b
+python -m primenet.compose     --bits 8 --bases 2       # compose + verify
+```
+
 ## Documentation
 
 Full walkthrough with a glossary of every term, all results explained, and the
