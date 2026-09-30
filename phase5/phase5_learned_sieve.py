@@ -64,7 +64,7 @@ STEPS = {100: 2000, 300: 2000, 1_000: 3000, 3_000: 3000, 10_000: 4000,
          30_000: 4000, 100_000: 6000, 300_000: 6000, 1_000_000: 10000}
 AUX_MIN_CYCLES = 20      # aux prime p switches on once the range holds ≥ 20 multiples of it
 BATCH = 4096
-EVAL_BATCH = 1 << 16
+EVAL_BATCH = 1 << 14     # BitGRU keeps its full (batch, 20, hidden) output: keep this modest
 
 # TorusNet
 K_FREQ = 512             # number of learnable frequencies (≥ 168 primes below 1000)
@@ -340,11 +340,17 @@ def evaluate(model, N):
 def aux_accuracy(model, N, n_active):
     """Balanced accuracy of each active divisibility head on the test range."""
     _, _, (tlo, thi) = split(N)
-    n = torch.arange(tlo, thi, device=DEVICE)[:200_000]
-    model.eval(); _, a = model(n); model.train()
-    _, d = targets(n)
-    pred = a[:, :n_active] > 0
-    d = d[:, :n_active].bool()
+    n_all = torch.arange(tlo, thi, device=DEVICE)[:200_000]
+    preds, divs = [], []
+    model.eval()
+    for s in range(0, len(n_all), EVAL_BATCH):      # chunked: one 200k pass OOMs the GRU
+        n = n_all[s:s + EVAL_BATCH]
+        _, a = model(n)
+        _, d = targets(n)
+        preds.append(a[:, :n_active] > 0)
+        divs.append(d[:, :n_active].bool())
+    model.train()
+    pred, d = torch.cat(preds), torch.cat(divs)
     tpr = (pred & d).sum(0).float() / d.sum(0).clamp(min=1)
     tnr = (~pred & ~d).sum(0).float() / (~d).sum(0).clamp(min=1)
     return ((tpr + tnr) / 2).cpu().numpy()
@@ -490,7 +496,10 @@ gru_hist = train_curriculum(gru, "BitGRU", lambda N: [{"params": gru.parameters(
 # %%
 @torch.no_grad()
 def hidden_states(model, ns):
-    model.eval(); h = model.hidden(torch.as_tensor(ns, device=DEVICE)); model.train()
+    n = torch.as_tensor(ns, device=DEVICE)
+    model.eval()
+    h = torch.cat([model.hidden(n[s:s + EVAL_BATCH]) for s in range(0, len(n), EVAL_BATCH)])
+    model.train()
     return h
 
 
