@@ -70,3 +70,33 @@ head balanced accuracy 0.56 → 0.68), but on CPU it only got as far as N = 10�
 where there are about 7,500 training integers. The notebook trains it
 directly at 10⁶ (750k training integers, 20k steps), which could not be run
 on CPU here.
+
+## Running it on Kaggle (and what went wrong the first two times)
+
+Both earlier Kaggle runs died with `CUDA out of memory` roughly 3 hours in,
+inside a GRU call, after training had finished. The cause was evaluation:
+`aux_accuracy` pushed 200,000 integers through the GRU in one call, and
+`nn.GRU` keeps its full `(batch, 20 bits, hidden)` output, which is 7.6 GiB per
+layer before cuDNN's workspace. A T4 has 14.56 GiB. Evaluation is now chunked
+(`EVAL_BATCH = 16384`); the largest GRU call anywhere in the notebook is 16,384
+rows with a 0.63 GiB output, measured by hooking `nn.GRU.forward` on a full-size
+run.
+
+So that a late failure cannot cost hours again:
+
+- `phase5_results.json` is rewritten **after every stage**.
+- A checkpoint (`phase5_torus.pt`, `phase5_gru.pt`) is written **before** each
+  stage's evaluation.
+- A BitGRU failure is caught, its traceback is stored in the JSON, and the
+  notebook still finishes. The TorusNet results and plots are kept, and the last
+  cell prints a loud warning. Check the log, because the run will show as
+  "complete" even when BitGRU failed.
+- Evaluation retries with half the batch on a CUDA OOM.
+- `PYTORCH_ALLOC_CONF=expandable_segments:True` is set, as the OOM message
+  suggests.
+- Each stage prints an ETA after 50 steps, and every `PROGRESS_EVERY` steps it
+  prints how many divisibility heads have reached 95% balanced accuracy. If that
+  count is flat at 0 after the first couple of thousand GRU steps, stop the run
+  rather than wait out the 20,000.
+
+`RUN_GRU = False` runs TorusNet only.

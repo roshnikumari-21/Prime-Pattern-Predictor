@@ -46,6 +46,11 @@ import json
 import math
 import os
 import time
+import traceback
+
+# Fragmentation guard (suggested by the CUDA OOM message itself). Must be set
+# before torch touches the GPU.
+os.environ.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True")
 
 import numpy as np
 import torch
@@ -78,6 +83,8 @@ GRU_LAYERS = 2
 LR_GRU = 2e-3
 GRU_STAGES = [N_FINAL]
 GRU_STEPS = {N_FINAL: 20000}
+RUN_GRU = True           # False = TorusNet only (the GRU is the slow half, and not yet shown to work)
+PROGRESS_EVERY = 2000    # steps between mid-stage checks of the divisibility heads
 
 if QUICK:
     STAGES = [100, 300, 1_000, 3_000, 10_000]
@@ -86,6 +93,7 @@ if QUICK:
     K_FREQ = 256
     GRU_HIDDEN, GRU_LAYERS = 256, 1
     GRU_STAGES, GRU_STEPS = [10_000], {10_000: 1500}
+    PROGRESS_EVERY = 500
 
 OUT_DIR = "/kaggle/working" if os.path.isdir("/kaggle/working") else "."
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -94,6 +102,20 @@ np.random.seed(SEED)
 print("device:", DEVICE, "| torch", torch.__version__, "| out:", OUT_DIR)
 if DEVICE.type == "cuda":
     print(torch.cuda.get_device_name(0))
+
+# Results are rewritten after every stage, so a late crash keeps whatever finished.
+RESULTS = {
+    "config": {"QUICK": QUICK, "USE_AUX": USE_AUX, "STAGES": STAGES, "STEPS": {str(k): v for k, v in STEPS.items()},
+               "K_FREQ": K_FREQ, "GRU_HIDDEN": GRU_HIDDEN, "GRU_LAYERS": GRU_LAYERS,
+               "GRU_STAGES": GRU_STAGES, "GRU_STEPS": {str(k): v for k, v in GRU_STEPS.items()}, "SEED": SEED},
+    "torus": [], "gru": [],
+}
+RESULTS_PATH = f"{OUT_DIR}/phase5_results{'_quick' if QUICK else ''}{'' if USE_AUX else '_noaux'}.json"
+
+
+def flush_results():
+    with open(RESULTS_PATH, "w") as fh:
+        json.dump(RESULTS, fh, indent=2, default=float)
 
 # %% [markdown]
 # ## 1. Ground truth, metrics, sieve baselines
@@ -302,6 +324,20 @@ class BitGRU(nn.Module):
 AUX_POS_W = torch.clamp(AUX_P_T.float() - 1, max=50.0)
 
 
+def oom_safe(fn, *args):
+    """Run an evaluation; on CUDA OOM free the cache, halve EVAL_BATCH and retry."""
+    global EVAL_BATCH
+    while True:
+        try:
+            return fn(*args)
+        except torch.cuda.OutOfMemoryError:
+            if EVAL_BATCH <= 256:
+                raise
+            EVAL_BATCH //= 2
+            torch.cuda.empty_cache()
+            print(f"  CUDA OOM during evaluation; retrying with EVAL_BATCH={EVAL_BATCH}")
+
+
 @torch.no_grad()
 def predict_logits(model, lo, hi):
     model.eval()
@@ -337,10 +373,10 @@ def evaluate(model, N):
 
 
 @torch.no_grad()
-def aux_accuracy(model, N, n_active):
+def aux_accuracy(model, N, n_active, limit=200_000):
     """Balanced accuracy of each active divisibility head on the test range."""
     _, _, (tlo, thi) = split(N)
-    n_all = torch.arange(tlo, thi, device=DEVICE)[:200_000]
+    n_all = torch.arange(tlo, thi, device=DEVICE)[:limit]
     preds, divs = [], []
     model.eval()
     for s in range(0, len(n_all), EVAL_BATCH):      # chunked: one 200k pass OOMs the GRU
@@ -356,7 +392,7 @@ def aux_accuracy(model, N, n_active):
     return ((tpr + tnr) / 2).cpu().numpy()
 
 
-def train_curriculum(model, name, param_groups_fn, stages=None, steps_by_n=None):
+def train_curriculum(model, name, key, param_groups_fn, stages=None, steps_by_n=None):
     stages, steps_by_n = stages or STAGES, steps_by_n or STEPS
     history = []
     t0 = time.time()
@@ -369,6 +405,7 @@ def train_curriculum(model, name, param_groups_fn, stages=None, steps_by_n=None)
             opt, max_lr=[g["lr"] for g in opt.param_groups], total_steps=steps, pct_start=0.1)
         mask = torch.zeros(len(AUX_PRIMES), device=DEVICE)
         mask[:n_act] = 1.0
+        t_stage = time.time()
         for step in range(steps):
             n = sample_batch(lo, hi, n_act, BATCH)
             if hasattr(model, "train_loss"):
@@ -389,14 +426,27 @@ def train_curriculum(model, name, param_groups_fn, stages=None, steps_by_n=None)
             if step % max(steps // 5, 1) == 0 or step == steps - 1:
                 print(f"  [{name}] N={N:>9,} step {step:>6}/{steps}  loss {loss.item():.4f}  "
                       f"({time.time() - t0:.0f}s)")
-        res = evaluate(model, N)
-        acc = aux_accuracy(model, N, n_act)
+            if step == 50 and steps > 200:
+                if DEVICE.type == "cuda":
+                    torch.cuda.synchronize()
+                eta = (time.time() - t_stage) / 51 * steps / 60
+                print(f"      ETA for this stage: about {eta:.0f} min")
+            if PROGRESS_EVERY and step and step % PROGRESS_EVERY == 0 and step < steps - 1:
+                a_ = oom_safe(aux_accuracy, model, N, n_act, 8192)
+                print(f"      progress: divisibility heads ≥95% bal-acc {int((a_ >= 0.95).sum())}/{n_act}, "
+                      f"mean {a_.mean():.3f}")
+        # checkpoint BEFORE evaluating: an evaluation failure must not cost the training
+        torch.save(model.state_dict(), f"{OUT_DIR}/phase5_{key}.pt")
+        res = oom_safe(evaluate, model, N)
+        acc = oom_safe(aux_accuracy, model, N, n_act)
         res.update({"N": N, "n_aux_active": n_act,
                     "aux_bal_acc_mean": float(acc.mean()),
                     "aux_primes_learned_95": int((acc >= 0.95).sum()),
                     "sieve_baselines": sieve_table(N),
                     "seconds": time.time() - t0})
         history.append(res)
+        RESULTS[key].append(res)
+        flush_results()
         print(f"==> [{name}] N={N:,}  MCC {res['mcc']:.4f}  P {res['precision']:.3f}  "
               f"R {res['recall']:.3f}  hard-reject {res['hard_reject']:.3f}  "
               f"| aux heads ≥95% bal-acc: {res['aux_primes_learned_95']}/{n_act}")
@@ -422,7 +472,7 @@ def torus_groups(N):
     ]
 
 
-torus_hist = train_curriculum(torus, "Torus", torus_groups)
+torus_hist = train_curriculum(torus, "Torus", "torus", torus_groups)
 
 # %% [markdown]
 # ### Did the frequencies land on k/p?
@@ -476,14 +526,25 @@ ax[1].hist(np.log10(best + 1e-9), bins=bins, alpha=.6, label="learned")
 ax[1].axvline(math.log10(0.05), color="r", ls="--", label="lock tolerance")
 ax[1].set_xlabel("log10 min_p,k |f − k/p|·N   (drift in turns, p ≤ √N)"); ax[1].set_title("phase lock"); ax[1].legend()
 plt.tight_layout(); plt.savefig(f"{OUT_DIR}/phase5_torus_freqs.png", dpi=120); plt.show()
+RESULTS["torus_freqs"] = {"primes_needed": len(need), "locked_init": p0, "locked_learned": primes_found}
+flush_results()
 
 # %% [markdown]
 # ## 6. Experiment 2: BitGRU (divisibility machines from raw bits)
 
 # %%
-gru = BitGRU(GRU_HIDDEN, GRU_LAYERS, len(AUX_PRIMES), N_BITS).to(DEVICE)
-gru_hist = train_curriculum(gru, "BitGRU", lambda N: [{"params": gru.parameters(), "lr": LR_GRU}],
-                            GRU_STAGES, GRU_STEPS)
+gru_hist, gru_error = [], None
+if RUN_GRU:
+    try:
+        gru = BitGRU(GRU_HIDDEN, GRU_LAYERS, len(AUX_PRIMES), N_BITS).to(DEVICE)
+        gru_hist = train_curriculum(gru, "BitGRU", "gru", lambda N: [{"params": gru.parameters(), "lr": LR_GRU}],
+                                    GRU_STAGES, GRU_STEPS)
+    except Exception:
+        # keep the notebook alive so the TorusNet results and plots are still saved
+        gru_error = traceback.format_exc()
+        print("BitGRU FAILED (TorusNet results are already saved):\n" + gru_error)
+        RESULTS["gru_error"] = gru_error
+        flush_results()
 
 # %% [markdown]
 # ### Is there a mod-p counter in the hidden state?
@@ -515,26 +576,33 @@ def probe_mod(h, ns, p, steps=300):
         return float((lin(h[half:]).argmax(1) == y[half:]).float().mean())
 
 
-_, _, (tlo, thi) = split(GRU_STAGES[-1])
-rng = np.random.default_rng(0)
-ns_probe = rng.integers(tlo, thi, size=40_000)
-H = hidden_states(gru, ns_probe)
 probe = {}
-for p in [3, 5, 7, 11, 13, 31, 97, 997]:
-    # need many cycles in the range, or n mod p is just a linear function of n
-    if (thi - tlo) >= 100 * p:
-        probe[p] = probe_mod(H, ns_probe, p)
-        print(f"probe n mod {p:>4}: acc {probe[p]:.3f}   (chance {1/p:.3f})")
+if gru_hist:
+    try:
+        _, _, (tlo, thi) = split(GRU_STAGES[-1])
+        rng = np.random.default_rng(0)
+        ns_probe = rng.integers(tlo, thi, size=40_000)
+        H = oom_safe(hidden_states, gru, ns_probe)
+        for p in [3, 5, 7, 11, 13, 31, 97, 997]:
+            # need many cycles in the range, or n mod p is just a linear function of n
+            if (thi - tlo) >= 100 * p:
+                probe[p] = probe_mod(H, ns_probe, p)
+                print(f"probe n mod {p:>4}: acc {probe[p]:.3f}   (chance {1/p:.3f})")
 
-Hc = (H - H.mean(0)).cpu()
-U, S, V = torch.pca_lowrank(Hc, q=2)
-xy = (Hc @ V[:, :2]).numpy()
-fig, ax = plt.subplots(1, 2, figsize=(12, 5))
-for a_, p in zip(ax, [3, 7]):
-    sc = a_.scatter(xy[:4000, 0], xy[:4000, 1], c=ns_probe[:4000] % p, cmap="tab10", s=3)
-    a_.set_title(f"BitGRU final hidden state, PCA, coloured by n mod {p}")
-    plt.colorbar(sc, ax=a_)
-plt.tight_layout(); plt.savefig(f"{OUT_DIR}/phase5_gru_pca.png", dpi=120); plt.show()
+        Hc = (H - H.mean(0)).cpu()
+        U, S, V = torch.pca_lowrank(Hc, q=2)
+        xy = (Hc @ V[:, :2]).numpy()
+        fig, ax = plt.subplots(1, 2, figsize=(12, 5))
+        for a_, p in zip(ax, [3, 7]):
+            sc = a_.scatter(xy[:4000, 0], xy[:4000, 1], c=ns_probe[:4000] % p, cmap="tab10", s=3)
+            a_.set_title(f"BitGRU final hidden state, PCA, coloured by n mod {p}")
+            plt.colorbar(sc, ax=a_)
+        plt.tight_layout(); plt.savefig(f"{OUT_DIR}/phase5_gru_pca.png", dpi=120); plt.show()
+    except Exception:
+        gru_error = traceback.format_exc()
+        print("BitGRU probe FAILED (training results are already saved):\n" + gru_error)
+        RESULTS["gru_error"] = gru_error
+        flush_results()
 
 # %% [markdown]
 # ## 7. Summary
@@ -549,19 +617,15 @@ def row(h):
 header = ("| N | MCC | precision | recall | hard-reject | aux heads ≥95% | sieve baselines (same test range) |\n"
           "|---|---|---|---|---|---|---|")
 for name, hist in [("TorusNet", torus_hist), ("BitGRU", gru_hist)]:
+    if not hist:
+        print(f"\n### {name}: no results")
+        continue
     print(f"\n### {name}  (USE_AUX={USE_AUX})\n" + header)
     for h in hist:
         print(row(h))
 
-summary = {
-    "config": {"QUICK": QUICK, "USE_AUX": USE_AUX, "STAGES": STAGES, "STEPS": {str(k): v for k, v in STEPS.items()},
-               "K_FREQ": K_FREQ, "GRU_HIDDEN": GRU_HIDDEN, "GRU_LAYERS": GRU_LAYERS, "GRU_STAGES": GRU_STAGES, "SEED": SEED},
-    "torus": torus_hist,
-    "torus_freqs": {"primes_needed": len(need), "locked_init": p0, "locked_learned": primes_found},
-    "gru": gru_hist,
-    "gru_probe_mod_p": {str(k): v for k, v in probe.items()},
-}
-path = f"{OUT_DIR}/phase5_results{'_quick' if QUICK else ''}{'' if USE_AUX else '_noaux'}.json"
-with open(path, "w") as fh:
-    json.dump(summary, fh, indent=2, default=float)
-print("\nwrote", path)
+RESULTS["gru_probe_mod_p"] = {str(k): v for k, v in probe.items()}
+flush_results()
+print("\nwrote", RESULTS_PATH)
+if gru_error:
+    print("\n!! BitGRU FAILED, see the traceback above. The TorusNet results above are still valid.")
