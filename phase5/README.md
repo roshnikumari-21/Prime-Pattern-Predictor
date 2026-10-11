@@ -71,11 +71,12 @@ where there are about 7,500 training integers. The notebook trains it
 directly at 10⁶ (750k training integers, 20k steps), which could not be run
 on CPU here.
 
-## Running it on Kaggle (and what went wrong the first two times)
+## Running it on Kaggle (and what went wrong earlier)
 
-Both earlier Kaggle runs died with `CUDA out of memory` roughly 3 hours in,
-inside a GRU call, after training had finished. The cause was evaluation:
-`aux_accuracy` pushed 200,000 integers through the GRU in one call, and
+A Kaggle run died with `CUDA out of memory` (11.29 GiB requested, inside a GRU
+call) about 3 hours in, i.e. after training had finished. That matches the
+original evaluation code, which was most likely what ran: `aux_accuracy` pushed
+200,000 integers through the GRU in one call, and
 `nn.GRU` keeps its full `(batch, 20 bits, hidden)` output, which is 7.6 GiB per
 layer before cuDNN's workspace. A T4 has 14.56 GiB. Evaluation is now chunked
 (`EVAL_BATCH = 16384`); the largest GRU call anywhere in the notebook is 16,384
