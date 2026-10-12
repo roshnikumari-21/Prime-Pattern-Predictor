@@ -16,11 +16,12 @@ them. Each result is compared with a hand-written sieve on the same test range.
 
 ## The two experiments
 
-**TorusNet.** `n` is mapped to phases `n·fᵢ` with 512 **learnable** frequencies,
-initialised log-uniform at random. Each phase feeds a periodic bump
-`exp(κᵢ(cos 2πn·fᵢ − 1))`, and the heads are sparse linear layers on the
-bumps. If the sieve is discovered, frequencies settle on `k/p`, which the
-notebook measures directly.
+**TorusNet.** `n` is mapped to phases `n·fᵢ` with 2048 **learnable** frequencies
+("clocks"), initialised log-uniform at random. Each phase feeds a periodic bump
+`exp(κᵢ(cos 2πn·fᵢ − 1))` (an "alarm" that fires when `n·fᵢ` is near an
+integer), and the heads are sparse linear layers on the bumps. If the sieve is
+discovered, frequencies settle on `k/p`, which the notebook measures directly.
+Clocks are snapped and recycled between stages (see below).
 
 **BitGRU.** A GRU reads the bits of `n`, most significant bit first.
 Divisibility by `p` is the state machine `s ← 2s + bit (mod p)`. The GRU is
@@ -44,32 +45,79 @@ Both use auxiliary "is n divisible by p" heads in **training only**
    every p. An early version of the check counted it and reported every
    prime as found.
 
-## CPU check before handing over (small settings, not the Kaggle run)
+## Kaggle run 1 (T4, 512 clocks, no snapping)
 
-TorusNet, raw `n` only, 3000 steps per stage, batch 1024:
+| N | MCC | comparable hand-written sieve |
+|---|---|---|
+| 10⁴ | 0.976 | beats primes ≤ 31 (0.828) |
+| 3·10⁴ | 0.975 | beats primes ≤ 100 (0.902) |
+| 10⁶ | **0.754** | equal to primes ≤ 100 (0.755); the full sieve scores 1.000 |
 
-| N | MCC | real locks | sieve ≤ 31 | sieve ≤ 100 |
-|---|---|---|---|---|
-| 10³ | 0.84 | 15/15 | 1.000 | – |
-| 3·10³ | 0.97 | 34/35 | 0.892 | 1.000 |
-| 10⁴ | 0.87 | 87/95 | 0.828 | 1.000 |
+114 of the 168 primes below 1000 had a learned clock locked onto `k/p`,
+against 5 by chance at initialisation. TorusNet trained in about 4 minutes.
+BitGRU took 2.5 hours and **failed**: MCC 0.359, below a 4-prime sieve
+(0.515). Training loss fell from 1.50 to 0.04 while test accuracy on the
+divisibility heads stayed at chance (0.52) throughout, so it memorised. A
+linear probe found one real counter (`n mod 3`, 93%); mod 5 through 97 were
+at chance. `RUN_GRU` is now `False` by default.
 
-`QUICK = True` on CPU (256 frequencies): MCC 0.886 at 10⁴, with 20 of the 25
-primes ≤ 100 locked, against 4 by chance at initialisation.
+## Diagnosis: the alarms were blurry because the clocks weren't exact enough
 
-A 10⁶ CPU run reached MCC 0.678, about the same as a sieve with primes ≤ 31
-(0.659). Its lock count was measured with the buggy check from point 4, so
-the full-scale lock count is still unknown. The bottleneck seen at larger N
-is the bump sharpness κ: to separate residue 0 from residue 1 mod p it must
-reach about p², roughly 10⁶ for p = 997, and it grows slowly. That is the
-first thing to tune on Kaggle.
+A per-stage CPU rerun (512 clocks, batch 1024) reproduced the result (MCC
+0.751 at 10⁶) and showed where the score goes:
 
-BitGRU is **not yet shown to work**. With labels only on the final state, it
-memorised its training range at N ≤ 10⁴. Per-prefix supervision helped (mean
-head balanced accuracy 0.56 → 0.68), but on CPU it only got as far as N = 10⁴,
-where there are about 7,500 training integers. The notebook trains it
-directly at 10⁶ (750k training integers, 20k steps), which could not be run
-on CPU here.
+- 148 primes were locked at full 10⁶ precision by N = 10⁵, and 140 still were
+  at the end. So most primes were found. (Run 1's 114 versus 140 here is
+  random-start luck. The final MCC was the same.)
+- **109 of those 140 alarms were blurry.** For example, the 947 clock's alarm
+  still fired at ±10 neighbouring residues, so it called about 2% of all numbers
+  "divisible by 947".
+- A perfect readout of the 140 locked clocks would score **0.881**, against
+  0.751 achieved.
+- The alarms stay blurry for a reason. A sharp alarm for `p ≈ 1000` at
+  `n ≈ 10⁶` needs the frequency right to about 1 part in 10⁹. "Locked"
+  (within 0.05 of a turn) is about 100× looser than that. A sharp alarm on a
+  slightly-off clock misses real multiples, so the model correctly keeps it
+  blurry. Sharpening the alarms directly would therefore hurt.
+
+## Fix: snapping
+
+After each stage from N = 3,000, a clock is set to **exactly** `k/p` and frozen
+when all three of these hold:
+
+1. The "divisible by p" head already works: balanced accuracy ≥ 0.95 on the
+   stage's **training** numbers. The test range is never used.
+2. That head relies on the clock: |weight| ≥ 0.2 × the head's largest.
+3. The clock is already within 0.05 of a turn of `k/p` over the whole range.
+
+This adds one assumption: a repeating pattern in whole numbers has a
+whole-number period. That is true of every periodic pattern on the integers,
+not just primes. The model still has to find which periods matter and wire them
+to the right heads. `SNAP_CLOCKS = False` turns it off.
+
+Condition 1 is essential. Without it, an **untrained** model (5 steps per
+stage) got 555 clocks snapped onto exact `k/p` from chance closeness alone, and
+"found" 158 primes. In other words, snapping manufactured them. With condition
+1 the same untrained model snaps 0. A model trained to N = 10⁵ snaps 226.
+
+Controlled test: resume the same N = 10⁵ checkpoint and run the 300k and 1M
+stages with identical settings, with and without snapping:
+
+| | MCC at 3·10⁵ | MCC at 10⁶ |
+|---|---|---|
+| no snapping | 0.823 | 0.746 |
+| snapping (rule without condition 1) | 0.944 | 0.940 |
+| **snapping (final rule)** | **0.934** | **0.940** |
+
+Also new:
+- 2048 clocks instead of 512, so more random starts per prime.
+- Unused clocks (readout weight < 0.5% of the busiest) are re-randomised after
+  each stage up to N = 30,000.
+- 12k/12k/20k steps at the 10⁵/3·10⁵/10⁶ stages, up from 6k/6k/10k.
+
+The full new configuration (2048 clocks plus recycling) has only been
+smoke-tested end to end here. Its real numbers will come from the next Kaggle
+run.
 
 ## Running it on Kaggle (and what went wrong earlier)
 

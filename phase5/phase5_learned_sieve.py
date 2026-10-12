@@ -10,6 +10,21 @@
 #    fires when `n·fᵢ` is near an integer. The heads are sparse linear layers
 #    on those bumps. If the model rediscovers the sieve, the `fᵢ` settle on
 #    values `k/p`. Section 5 checks this.
+#
+#    Two additions after the first Kaggle run (MCC 0.754 at 10⁶):
+#    - **Snapping (`SNAP_CLOCKS`).** Once a "divisible by p" head is already
+#      ≥ 95% accurate on its training numbers, each clock it relies on that is
+#      within 0.05 of a turn of some `k/p` over the whole range is set to
+#      exactly `k/p` and frozen. (Without the accuracy condition, an untrained
+#      model got hundreds of clocks snapped by chance closeness. With it, 0.) Its alarm can then
+#      sharpen. Without this, a sharp alarm for p ≈ 1000 needs the frequency
+#      right to about 1 part in 10⁹. Gradient descent didn't get there, so
+#      109 of 140 locked alarms stayed blurry. This adds one assumption: a
+#      repeating pattern in whole numbers has a whole-number period. The model
+#      still has to find which periods matter, and which clock serves which
+#      head.
+#    - **Recycling.** During the early stages, clocks that no head uses get a
+#      fresh random frequency and another chance to be captured.
 # 2. **BitGRU**, a recurrent net that reads the binary digits of `n`, most
 #    significant bit first. Divisibility by `p` is a p-state machine
 #    (`s ← 2s + bit mod p`), so the GRU has to learn those machines. It is
@@ -66,16 +81,23 @@ N_FINAL = 1_000_000
 # ~3x per stage: each stage must start inside the precision the last one reached
 STAGES = [100, 300, 1_000, 3_000, 10_000, 30_000, 100_000, 300_000, 1_000_000]
 STEPS = {100: 2000, 300: 2000, 1_000: 3000, 3_000: 3000, 10_000: 4000,
-         30_000: 4000, 100_000: 6000, 300_000: 6000, 1_000_000: 10000}
+         30_000: 4000, 100_000: 12000, 300_000: 12000, 1_000_000: 20000}
 AUX_MIN_CYCLES = 20      # aux prime p switches on once the range holds ≥ 20 multiples of it
 BATCH = 4096
 EVAL_BATCH = 1 << 14     # BitGRU keeps its full (batch, 20, hidden) output: keep this modest
 
 # TorusNet
-K_FREQ = 512             # number of learnable frequencies (≥ 168 primes below 1000)
+K_FREQ = 2048            # number of learnable frequencies (random starts: more = fewer primes missed)
 LR_NET = 1e-2            # heads and bump sharpness κ
 LR_FREQ_SCALE = 0.03     # frequency learning rate is LR_FREQ_SCALE / N (see below)
 L1_READOUT = 1e-4        # sparsity: prefer a few sharp frequencies over many
+SNAP_CLOCKS = True       # snap clocks a head relies on to their exact k/p, then freeze (needs USE_AUX)
+SNAP_TOL = 0.05          # ...only if already within this many turns of k/p over the whole range
+SNAP_RELY = 0.2          # ...and the head's |weight| on it is >= this fraction of the head's largest
+SNAP_MIN_ACC = 0.95      # ...and that head is already this accurate (balanced) on its TRAINING numbers
+SNAP_MIN_N = 3_000       # no snapping before this stage: too few training numbers to judge a head
+RECYCLE_UNTIL = 30_000   # after stages with N <= this, re-randomise clocks no head uses
+RECYCLE_FRAC = 0.005     # "unused": readout weight < this fraction of the busiest clock's
 
 # BitGRU
 GRU_HIDDEN = 512
@@ -83,7 +105,7 @@ GRU_LAYERS = 2
 LR_GRU = 2e-3
 GRU_STAGES = [N_FINAL]
 GRU_STEPS = {N_FINAL: 20000}
-RUN_GRU = True           # False = TorusNet only (the GRU is the slow half, and not yet shown to work)
+RUN_GRU = False          # BitGRU: 2.5 h on a T4 and learned nothing (MCC 0.36). Off by default.
 PROGRESS_EVERY = 2000    # steps between mid-stage checks of the divisibility heads
 
 if QUICK:
@@ -106,7 +128,9 @@ if DEVICE.type == "cuda":
 # Results are rewritten after every stage, so a late crash keeps whatever finished.
 RESULTS = {
     "config": {"QUICK": QUICK, "USE_AUX": USE_AUX, "STAGES": STAGES, "STEPS": {str(k): v for k, v in STEPS.items()},
-               "K_FREQ": K_FREQ, "GRU_HIDDEN": GRU_HIDDEN, "GRU_LAYERS": GRU_LAYERS,
+               "K_FREQ": K_FREQ, "SNAP_CLOCKS": SNAP_CLOCKS, "SNAP_MIN_ACC": SNAP_MIN_ACC,
+               "SNAP_MIN_N": SNAP_MIN_N, "RECYCLE_UNTIL": RECYCLE_UNTIL,
+               "RUN_GRU": RUN_GRU, "GRU_HIDDEN": GRU_HIDDEN, "GRU_LAYERS": GRU_LAYERS,
                "GRU_STAGES": GRU_STAGES, "GRU_STEPS": {str(k): v for k, v in GRU_STEPS.items()}, "SEED": SEED},
     "torus": [], "gru": [],
 }
@@ -253,6 +277,10 @@ class TorusNet(nn.Module):
         self.log_kappa = nn.Parameter(torch.full((k,), math.log(2.0)))
         self.aux = nn.Linear(k, n_aux)
         self.head = nn.Linear(k, 1)
+        self.f_min = f_min
+        # snapped clocks are frozen: their frequency gets no gradient
+        self.register_buffer("frozen", torch.zeros(k, dtype=torch.bool))
+        self.freq.register_hook(lambda g: g.masked_fill(self.frozen, 0.0))
 
     def bumps(self, n: torch.Tensor) -> torch.Tensor:
         ph = n.to(torch.float64)[:, None] * self.freq[None, :]
@@ -265,6 +293,60 @@ class TorusNet(nn.Module):
 
     def penalty(self):
         return L1_READOUT * (self.aux.weight.abs().sum() + self.head.weight.abs().sum())
+
+    @torch.no_grad()
+    def snap(self, N: int, n_active: int) -> int:
+        """Set clock i to exactly k/p, and freeze it, when all of these hold:
+        - the 'divisible by p' head already works (balanced accuracy >= SNAP_MIN_ACC
+          on the stage's training numbers; the test range is never looked at),
+        - that head relies on clock i (|weight| >= SNAP_RELY x its largest),
+        - clock i already stays within SNAP_TOL turns of k/p over [0, N].
+        Snapping only completes precision the model has already shown it found.
+        Without the accuracy condition an UNTRAINED model got 555 clocks snapped
+        onto exact k/p by chance closeness, i.e. snapping manufactured them."""
+        if N < SNAP_MIN_N:
+            return 0
+        (lo, hi), _, _ = split(N)
+        acc = head_accuracy(self, max(lo, hi - 16384), hi, n_active)
+        f = self.freq.detach().cpu().numpy()
+        W = self.aux.weight.detach().abs().cpu().numpy()
+        frozen = self.frozen.cpu().numpy()
+        n_new = 0
+        for j in range(n_active):
+            if acc[j] < SNAP_MIN_ACC:
+                continue
+            p = int(AUX_PRIMES[j])
+            for i in np.nonzero(W[j] >= SNAP_RELY * W[j].max())[0]:
+                k = np.round(f[i] * p)
+                if not frozen[i] and np.mod(k, p) != 0 and abs(f[i] - k / p) * N < SNAP_TOL:
+                    self.freq[i] = k / p
+                    self.frozen[i] = True
+                    frozen[i] = True
+                    n_new += 1
+        return n_new
+
+    @torch.no_grad()
+    def recycle(self) -> int:
+        """Give clocks that no head uses a fresh random frequency."""
+        usage = self.aux.weight.abs().sum(0) + self.head.weight.abs()[0]
+        dead = (usage < RECYCLE_FRAC * usage.max()) & ~self.frozen
+        n = int(dead.sum())
+        if n:
+            u = torch.rand(n, dtype=torch.float64, device=self.freq.device)
+            self.freq[dead] = torch.exp(math.log(self.f_min) + u * (math.log(0.5) - math.log(self.f_min)))
+            self.log_kappa[dead] = math.log(2.0)
+            self.aux.weight[:, dead] = 0.0
+            self.head.weight[:, dead] = 0.0
+        return n
+
+    def after_stage(self, N: int, n_active: int) -> dict:
+        out = {}
+        if SNAP_CLOCKS and USE_AUX:
+            out["snapped"] = self.snap(N, n_active)
+            out["frozen_total"] = int(self.frozen.sum())
+        if N <= RECYCLE_UNTIL:
+            out["recycled"] = self.recycle()
+        return out
 
 
 def to_bits(n: torch.Tensor, n_bits: int) -> torch.Tensor:
@@ -376,7 +458,13 @@ def evaluate(model, N):
 def aux_accuracy(model, N, n_active, limit=200_000):
     """Balanced accuracy of each active divisibility head on the test range."""
     _, _, (tlo, thi) = split(N)
-    n_all = torch.arange(tlo, thi, device=DEVICE)[:limit]
+    return head_accuracy(model, tlo, min(thi, tlo + limit), n_active)
+
+
+@torch.no_grad()
+def head_accuracy(model, lo, hi, n_active):
+    """Balanced accuracy of each active divisibility head on the integers [lo, hi)."""
+    n_all = torch.arange(lo, hi, device=DEVICE)
     preds, divs = [], []
     model.eval()
     for s in range(0, len(n_all), EVAL_BATCH):      # chunked: one 200k pass OOMs the GRU
@@ -444,6 +532,8 @@ def train_curriculum(model, name, key, param_groups_fn, stages=None, steps_by_n=
                     "aux_primes_learned_95": int((acc >= 0.95).sum()),
                     "sieve_baselines": sieve_table(N),
                     "seconds": time.time() - t0})
+        if hasattr(model, "after_stage"):          # TorusNet: snap / recycle for the next stage
+            res.update(model.after_stage(N, n_act))
         history.append(res)
         RESULTS[key].append(res)
         flush_results()
@@ -451,6 +541,9 @@ def train_curriculum(model, name, key, param_groups_fn, stages=None, steps_by_n=
               f"R {res['recall']:.3f}  hard-reject {res['hard_reject']:.3f}  "
               f"| aux heads ≥95% bal-acc: {res['aux_primes_learned_95']}/{n_act}")
         print("    sieve baselines:", {k: round(v, 3) for k, v in res["sieve_baselines"].items()})
+        extra = {k: res[k] for k in ("snapped", "frozen_total", "recycled") if k in res}
+        if extra:
+            print("    clocks:", extra)
     return history
 
 # %% [markdown]
@@ -526,7 +619,9 @@ ax[1].hist(np.log10(best + 1e-9), bins=bins, alpha=.6, label="learned")
 ax[1].axvline(math.log10(0.05), color="r", ls="--", label="lock tolerance")
 ax[1].set_xlabel("log10 min_p,k |f − k/p|·N   (drift in turns, p ≤ √N)"); ax[1].set_title("phase lock"); ax[1].legend()
 plt.tight_layout(); plt.savefig(f"{OUT_DIR}/phase5_torus_freqs.png", dpi=120); plt.show()
-RESULTS["torus_freqs"] = {"primes_needed": len(need), "locked_init": p0, "locked_learned": primes_found}
+print(f"snapped (frozen) clocks: {int(torus.frozen.sum())} of {K_FREQ}")
+RESULTS["torus_freqs"] = {"primes_needed": len(need), "locked_init": p0, "locked_learned": primes_found,
+                          "frozen_clocks": int(torus.frozen.sum())}
 flush_results()
 
 # %% [markdown]
