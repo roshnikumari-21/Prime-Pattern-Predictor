@@ -238,7 +238,7 @@ def main() -> None:
     ap.add_argument("--pos-weight", action="store_true", help="weight primes by neg/pos in the loss")
     ap.add_argument("--hard-spf", type=int, default=100)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--out", default=str(Path(__file__).with_name("results.json")))
+    ap.add_argument("--out", default=str(Path(__file__).parent / "results" / "results.json"))
     args = ap.parse_args()
 
     torch.manual_seed(args.seed)
@@ -302,6 +302,7 @@ def main() -> None:
     peak = rss_mb()
     print(f"total time {time.time() - t0:.0f}s" + (f", process memory now {peak:.0f} MB" if peak else ""))
 
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps({"args": vars(args), "results": rows}, indent=2))
     print(f"saved {args.out}")
 

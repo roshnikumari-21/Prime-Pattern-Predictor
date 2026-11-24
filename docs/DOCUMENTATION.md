@@ -178,9 +178,16 @@ src/primenet/
   models/
     loopnet.py      >>> THE DELIVERABLE: the frozen exact network <<<
     fixeddepth.py   ordinary MLP / ResNet / transformer
-tests/              64 tests
-experiments/        saved results (JSON + logs)
+tests/              58 tests
+
+track_a_classifiers/      Track A results, plus the 1M train / 1M test run
+track_b_looped_network/   Track B results, plus the transformer side experiment
+track_c_torusnet/         Track C: the learned sieve (Kaggle notebook)
+failure_analysis/         the failure analysis program and its results
 ```
+
+Each of those folders has its own README listing which `primenet` modules it
+uses and which saved result backs which table or figure in the report.
 
 ### 3.1 `baselines.py` — the comparisons
 
@@ -241,7 +248,7 @@ The main experiment. Same models, progressively stronger hints:
 ### 3.6 `verify.py` and `tests/`
 
 `verify.py` checks **exactness** — every input must match, zero tolerance.
-64 tests cover carry/borrow arithmetic, modular arithmetic against Python's own
+58 tests cover carry/borrow arithmetic, modular arithmetic against Python's own
 `pow()`, feature-builder overflow boundaries, and end-to-end correctness.
 
 ---
@@ -324,7 +331,7 @@ would have caught these.
 
 ```bash
 pip install -e ".[dev]"
-pytest tests/ -q                                  # 64 tests
+pytest tests/ -q                                  # 58 tests
 ```
 
 Verify the frozen network is exact:

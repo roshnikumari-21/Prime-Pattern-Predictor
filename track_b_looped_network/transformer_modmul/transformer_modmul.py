@@ -1,11 +1,11 @@
-"""Phase 4: learn modular arithmetic, then loop it into a primality decider.
+"""Transformer modmul: learn modular arithmetic, then loop it into a primality decider.
 
 The rest of this project shows two things. A frozen, hand-built network
 (``MillerRabinLoopNet``, 30 parameters) decides primality exactly by *looping*
 a constant-depth arithmetic block O(k) times. Every fixed-depth *trained*
 network fails, and fails in the specific way the TC^0 argument predicts.
 
-Phase 4 closes the gap between those two results by asking the obvious next
+This experiment closes the gap between those two results by asking the obvious next
 question:
 
     Can the arithmetic block itself be **learned** rather than compiled,
@@ -82,11 +82,11 @@ notebook as-is.
 
 Usage::
 
-    python kaggle_phase4.py --quick                      # smoke test
-    python kaggle_phase4.py --total-budget 260           # the real run, 260 min
-    python kaggle_phase4.py                              # fixed per-stage budgets
-    python kaggle_phase4.py --stages modmul --format direct
-    python kaggle_phase4.py --stages compose,decide --load ckpt_modmul.pt
+    python transformer_modmul.py --quick                      # smoke test
+    python transformer_modmul.py --total-budget 260           # the real run, 260 min
+    python transformer_modmul.py                              # fixed per-stage budgets
+    python transformer_modmul.py --stages modmul --format direct
+    python transformer_modmul.py --stages compose,decide --load ckpt_modmul.pt
 """
 
 from __future__ import annotations
@@ -321,7 +321,7 @@ def range_sample(lo: int, hi: int, cap: int, rnd: random.Random):
     otherwise ``cap`` distinct ones drawn without replacement. Unlike
     :func:`balanced_sample` this is not 50/50: near 10^6 only about 7% of
     integers are prime, so "always composite" scores 93% accuracy and MCC is
-    the only honest number. This is the same setup as ``million_experiment``,
+    the only honest number. This is the same setup as ``the 1M run``,
     which is what makes a result here comparable to that table.
     """
     lo = max(2, lo)
@@ -1673,7 +1673,7 @@ def stage_decide(model, task, args, device, results):
         # Complete trial division: every prime up to sqrt(max n). Exact, so it
         # scores MCC 1.000 by construction -- it is the ceiling any learned row
         # is being compared against, and the reason a sieve-shaped feature set
-        # can look perfect (see million_experiment's div256 result).
+        # can look perfect (see the 1M run's div256 result).
         tdsq = small_primes(math.isqrt(max(nums)) + 1)
         rows.append({"method": "trial_div_sqrt (exact)",
                      **metrics(labels, [trial_division_filter(n, tdsq)
@@ -1731,7 +1731,7 @@ def stage_decide(model, task, args, device, results):
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        description="Phase 4: learn modular arithmetic and loop it.",
+        description="Transformer modmul: learn modular arithmetic and loop it.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     p.add_argument("--stages", default="modmul,compose,decide,modexp",
@@ -1791,7 +1791,7 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--decide-range", type=int, nargs=2, metavar=("LO", "HI"),
                    default=None,
                    help="also score every integer in [LO, HI) at its natural "
-                        "prime density (imbalanced, like million_experiment). "
+                        "prime density (imbalanced, like the 1M run). "
                         "HI is clamped to the trained width")
     g.add_argument("--range-n", type=int, default=20000,
                    help="cap on how many integers of --decide-range are "
@@ -1943,10 +1943,10 @@ def main(argv=None):
     out_path.write_text(json.dumps(results, indent=2, default=str))
 
     report_path = out_path.with_suffix(".md")
-    cmd = " ".join(["kaggle_phase4.py"] + (argv if argv is not None else sys.argv[1:]))
+    cmd = " ".join(["transformer_modmul.py"] + (argv if argv is not None else sys.argv[1:]))
     blk = results.get("block")
     lines = [
-        "# Phase 4 results",
+        "# Transformer modmul results",
         "",
         f"`{cmd}`",
         "",

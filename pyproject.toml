@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "primenet"
 version = "0.1.0"
-description = "What depth does a frozen neural network need to decide PRIMES?"
+description = "Neural network approaches to prime number prediction and failure analysis"
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.24",

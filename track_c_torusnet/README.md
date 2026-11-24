@@ -1,7 +1,7 @@
-# Phase 5 — can a network discover the sieve on its own?
+# Track C: TorusNet, can a network discover the sieve on its own?
 
 Every earlier learned result in this project got its accuracy from divisibility
-features that were handed to it. Phase 5 gives the model **only the integer**
+features that were handed to it. Track C gives the model **only the integer**
 and asks whether it can find the structure itself.
 
 Below 10⁶, "no prime factor ≤ 1000" is exactly primality, so the target is
@@ -10,8 +10,8 @@ them. Each result is compared with a hand-written sieve on the same test range.
 
 | file | what |
 |---|---|
-| `phase5_kaggle.ipynb` | upload to Kaggle, set GPU, *Run all* |
-| `phase5_learned_sieve.py` | the same code as a script, with `# %%` cell markers |
+| `torusnet_kaggle.ipynb` | upload to Kaggle, set GPU, *Run all* |
+| `torusnet_learned_sieve.py` | the same code as a script, with `# %%` cell markers |
 | `make_notebook.py` | regenerates the notebook from the script (rerun after edits) |
 
 ## The two experiments

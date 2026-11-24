@@ -11,7 +11,7 @@ prediction the experiments test:
     small-prime sieve, which is exponential in the bit-length and therefore
     not a polynomial-time route.
 
-The falsifiable consequences, which ``experiments/`` measures:
+The falsifiable consequences, which ``track_a_classifiers/results/`` records:
 
 1. accuracy tracks the trial-division baseline and does not exceed it by much;
 2. accuracy collapses on ``hard_composites`` (no factor below 10^4);

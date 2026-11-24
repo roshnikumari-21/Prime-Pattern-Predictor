@@ -138,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--hidden", type=int, default=1024)
     ap.add_argument("--depth", type=int, default=3)
     ap.add_argument("--checkpoint", default="runs/modadd_8.pt")
-    ap.add_argument("--block-metrics", default="experiments/modadd_8bit.json")
+    ap.add_argument("--block-metrics", default="track_b_looped_network/results/modadd_8bit.json")
     ap.add_argument("--limit", type=int, default=None,
                     help="test every n below this (default: whole bit range)")
     ap.add_argument("--bases", type=int, nargs="*", default=None)

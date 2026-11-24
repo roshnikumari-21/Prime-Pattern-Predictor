@@ -11,3 +11,6 @@ wandb/
 *.npz
 runs/
 *.log
+
+# Office lock files
+~$*

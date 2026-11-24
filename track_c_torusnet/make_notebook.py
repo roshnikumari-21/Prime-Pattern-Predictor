@@ -1,4 +1,4 @@
-"""Turn ``phase5_learned_sieve.py`` into ``phase5_kaggle.ipynb``.
+"""Turn ``torusnet_learned_sieve.py`` into ``torusnet_kaggle.ipynb``.
 
 The script is split on its ``# %%`` markers: ``# %% [markdown]`` blocks become
 markdown cells, everything else becomes code cells. Rerun after any edit::
@@ -16,8 +16,8 @@ import re
 from pathlib import Path
 
 HERE = Path(__file__).parent
-SCRIPT = HERE / "phase5_learned_sieve.py"
-OUT = HERE / "phase5_kaggle.ipynb"
+SCRIPT = HERE / "torusnet_learned_sieve.py"
+OUT = HERE / "torusnet_kaggle.ipynb"
 
 
 def cell(kind: str, lines: list[str]) -> dict:

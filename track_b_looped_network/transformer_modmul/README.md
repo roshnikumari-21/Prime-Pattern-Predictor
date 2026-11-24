@@ -1,4 +1,16 @@
-# Phase 4 — a network that genuinely learns something about primality
+# Track B side experiment: a transformer that learns modular multiplication
+
+**Outcome (run 1, saved in `results_run1.ipynb`):** not exact enough to loop. At 16 bits the
+best output format (`longform`) got 73.8% of multiplications exactly right (`direct` 11.7%,
+`scratchpad` 28.5%). Looped inside Fermat and Miller-Rabin, about 85% of single steps were
+right, so almost every chain of ~30 steps broke, and the learned decider answered
+"composite" for nearly everything (MCC 0.00 to 0.13 on every test set). The oracle rows,
+with exact arithmetic, scored 1.000 as they should. This result is why the main Track B
+work moved to much smaller learned blocks (one digit plus a carry), looped over digits.
+In the report this appears under *Learnings*.
+
+The rest of this file is the original plan and run guide.
+
 
 Everything else in this project points at one gap.
 
@@ -10,7 +22,7 @@ Everything else in this project points at one gap.
   sequence, which is asymptotically algorithmically random — an unlearnable
   target.
 
-Phase 4 asks the question that sits between them:
+This experiment asks the question that sits between them:
 
 > **Can the arithmetic block itself be learned, and does the loop still work
 > when its body is a neural network?**
@@ -110,15 +122,15 @@ Create a notebook, **Settings → Accelerator → GPU T4 x2** (or P100; the scri
 uses one GPU). `/kaggle/working` is the default output directory, so
 checkpoints and the results JSON come back as notebook outputs.
 
-**Easiest route:** upload `phase4_kaggle.ipynb` with *File → Upload notebook*.
+**Easiest route:** upload `transformer_modmul_kaggle.ipynb` with *File → Upload notebook*.
 It already contains the script and all the run cells; skip to running them.
 
 Otherwise, **Cell 1** — write the script to disk. Type the magic line, then
-paste the entire contents of `kaggle_phase4.py` underneath it:
+paste the entire contents of `transformer_modmul.py` underneath it:
 
 ```python
-%%writefile kaggle_phase4.py
-# <- paste the whole of kaggle_phase4.py here
+%%writefile transformer_modmul.py
+# <- paste the whole of transformer_modmul.py here
 ```
 
 **Cell 2** — smoke test first. About 3 minutes on GPU, and it exercises every
@@ -128,7 +140,7 @@ anything at that size — the point is that the code runs and the oracle rows
 read 1.000.
 
 ```python
-!python kaggle_phase4.py --quick
+!python transformer_modmul.py --quick
 ```
 
 `--quick` is a preset, not a mode: any flag you type alongside it wins, so
@@ -141,7 +153,7 @@ several hours. It trains only `longform`, on 6- to 12-bit moduli, then scores
 alongside the balanced and adversarial sets:
 
 ```python
-!python kaggle_phase4.py --stages modmul,compose,decide \
+!python transformer_modmul.py --stages modmul,compose,decide \
     --formats longform --format longform \
     --min-bits 6 --max-bits 12 --decide-bits 12 \
     --decide-range 2 4096 --range-n 4094 \
@@ -168,7 +180,7 @@ the balanced and adversarial sets.
 loops the deepest one, in a fixed **260-minute** total budget.
 
 ```python
-!python kaggle_phase4.py --total-budget 260 --out phase4_16bit.json
+!python transformer_modmul.py --total-budget 260 --out phase4_16bit.json
 ```
 
 **Cell 4** — the scaling run. Same code, wider numbers. This is where the
@@ -176,7 +188,7 @@ interesting degradation should show up, and it needs far more time than 16
 bits: `longform` steps cost about twice as much and the block has more to learn.
 
 ```python
-!python kaggle_phase4.py --max-bits 24 --decide-bits 24 --min-bits 8 \
+!python transformer_modmul.py --max-bits 24 --decide-bits 24 --min-bits 8 \
     --adv-limit 1000000 --modexp-bits 16 --total-budget 420 \
     --out phase4_24bit.json
 ```
@@ -237,10 +249,10 @@ Give it less, or drop to the two cheap rungs, or run the stages separately and
 keep the checkpoint:
 
 ```python
-!python kaggle_phase4.py --total-budget 90 --formats direct,scratchpad --format scratchpad
+!python transformer_modmul.py --total-budget 90 --formats direct,scratchpad --format scratchpad
 
-!python kaggle_phase4.py --stages modmul --formats longform --total-budget 180
-!python kaggle_phase4.py --stages compose,decide --load ckpt_modmul_longform.pt
+!python transformer_modmul.py --stages modmul --formats longform --total-budget 180
+!python transformer_modmul.py --stages compose,decide --load ckpt_modmul_longform.pt
 ```
 
 Without `--total-budget`, each stage gets a fixed `--budget-modmul` (75) /
@@ -264,7 +276,7 @@ same loop code with host arithmetic. `miller_rabin (exact)` must read MCC
 finding. The interesting cases, in order of how much they say:
 
 - `per_op` high and MCC 1.000 → a learned arithmetic block, looped, is a
-  working exact primality decider. The strongest possible Phase 4 result.
+  working exact primality decider. The strongest possible result here.
 - `per_op` high (0.99+) and MCC well below 1.000 → error compounding. Check
   the `compose` table: `end_to_end` should track `predicted_p^m`.
 - `per_op_inloop` high but `per_op_teacher` low, MCC at chance → the loop
@@ -365,14 +377,14 @@ as gradient descent managed to make it.
 ## Files
 
 ```
-phase4/
-  kaggle_phase4.py     the whole thing; needs only numpy + torch
-  phase4_kaggle.ipynb  the same script bundled as an uploadable notebook
+transformer_modmul/
+  transformer_modmul.py     the whole thing; needs only numpy + torch
+  transformer_modmul_kaggle.ipynb  the same script bundled as an uploadable notebook
   make_notebook.py     regenerates that notebook; rerun after editing the script
   README.md            this file
 ```
 
-`phase4_kaggle.ipynb` embeds a copy of the script, so it goes stale the moment
+`transformer_modmul_kaggle.ipynb` embeds a copy of the script, so it goes stale the moment
 the script changes — `python make_notebook.py` rebuilds it and checks nothing
 else.
 

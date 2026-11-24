@@ -1,5 +1,5 @@
 # %% [markdown]
-# # Phase 5: can a network discover the sieve on its own?
+# # Track C (TorusNet): can a network discover the sieve on its own?
 #
 # Two experiments. Both see **only the raw integer**: no residues, no divisor
 # features, no Fourier frequencies picked by hand.

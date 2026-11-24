@@ -1,4 +1,4 @@
-# 1M train / 1M test primality experiment
+# Track A: 1M train / 1M test run
 
 Train on 1,000,000 integers, test on 1,000,000 different integers, and report
 whether the model can tell prime from composite. Self-contained: needs only
@@ -33,4 +33,13 @@ Building every encoding up front instead would cost, per 1M numbers:
   cannot be caught by a small-prime sieve. A model that rejects these has
   learned something beyond divisibility. Read it together with recall:
   `always_composite` gets a perfect `hard rej` by never saying "prime".
-- Results are written to `results_plain.json` / `results_weighted.json`.
+- Results are written to `results/`. The saved runs are:
+
+| file | run |
+|---|---|
+| `results/plain_loss.json` | binary, binary+div64 and sparse encodings, plain loss |
+| `results/weighted_loss.json` | the same, with primes up-weighted (`--pos-weight`) |
+| `results/feature_ladder_plain_loss.json` | feature ladder (div16/64/256, +fermat), plain loss |
+| `results/feature_ladder_weighted_loss.json` | the same ladder, primes up-weighted |
+
+  The console output of each run is in `logs/` under the same name.
