@@ -74,9 +74,13 @@ import torch.nn.functional as F
 import matplotlib.pyplot as plt
 
 # ---------------------------------------------------------------- config ----
-QUICK = False            # True = tiny smoke test (a couple of minutes on CPU)
+QUICK = os.environ.get("TORUS_QUICK", "0") == "1"  # True = tiny smoke test (minutes on CPU); set env TORUS_QUICK=1
 USE_AUX = True           # auxiliary "divisible by p" heads during training
-SEED = 0
+# Seeds for the definitive run. The paper reports mean +/- std across these:
+# a single seed is random-start luck (cf. the 114-vs-140 note in the README).
+# Override without editing the file: env TORUS_SEEDS="0,1,2,3,4".
+SEEDS = [int(s) for s in os.environ.get("TORUS_SEEDS", "0,1,2").split(",")]
+SEED = SEEDS[0]          # the first seed is also the initial global seeding
 N_FINAL = 1_000_000
 # ~3x per stage: each stage must start inside the precision the last one reached
 STAGES = [100, 300, 1_000, 3_000, 10_000, 30_000, 100_000, 300_000, 1_000_000]
@@ -125,16 +129,37 @@ print("device:", DEVICE, "| torch", torch.__version__, "| out:", OUT_DIR)
 if DEVICE.type == "cuda":
     print(torch.cuda.get_device_name(0))
 
+# Environment, for the paper's reproducibility table.
+ENV = {"torch": torch.__version__, "numpy": np.__version__, "device": str(DEVICE),
+       "gpu": torch.cuda.get_device_name(0) if DEVICE.type == "cuda" else None}
+
 # Results are rewritten after every stage, so a late crash keeps whatever finished.
 RESULTS = {
     "config": {"QUICK": QUICK, "USE_AUX": USE_AUX, "STAGES": STAGES, "STEPS": {str(k): v for k, v in STEPS.items()},
                "K_FREQ": K_FREQ, "SNAP_CLOCKS": SNAP_CLOCKS, "SNAP_MIN_ACC": SNAP_MIN_ACC,
                "SNAP_MIN_N": SNAP_MIN_N, "RECYCLE_UNTIL": RECYCLE_UNTIL,
                "RUN_GRU": RUN_GRU, "GRU_HIDDEN": GRU_HIDDEN, "GRU_LAYERS": GRU_LAYERS,
-               "GRU_STAGES": GRU_STAGES, "GRU_STEPS": {str(k): v for k, v in GRU_STEPS.items()}, "SEED": SEED},
+               "GRU_STAGES": GRU_STAGES, "GRU_STEPS": {str(k): v for k, v in GRU_STEPS.items()},
+               "SEEDS": SEEDS, "SEED": SEED, "env": ENV},
     "torus": [], "gru": [],
 }
-RESULTS_PATH = f"{OUT_DIR}/phase5_results{'_quick' if QUICK else ''}{'' if USE_AUX else '_noaux'}.json"
+
+
+def run_tag(seed):
+    """Unique suffix per run, so seeds and ablations never overwrite each other."""
+    parts = [f"s{seed}"]
+    if QUICK: parts.append("quick")
+    if not USE_AUX: parts.append("noaux")
+    if not SNAP_CLOCKS: parts.append("nosnap")
+    elif SNAP_MIN_ACC <= 0: parts.append("snapnocond1")
+    return "_".join(parts)
+
+
+# Both globals are reset per seed inside the TorusNet loop (Section 5); the
+# curriculum trainer and flush_results read them, so a late crash keeps the
+# finished stages of whichever seed was running.
+RUN_SUFFIX = f"_{run_tag(SEED)}"
+RESULTS_PATH = f"{OUT_DIR}/phase5_results{RUN_SUFFIX}.json"
 
 
 def flush_results():
@@ -524,7 +549,7 @@ def train_curriculum(model, name, key, param_groups_fn, stages=None, steps_by_n=
                 print(f"      progress: divisibility heads ≥95% bal-acc {int((a_ >= 0.95).sum())}/{n_act}, "
                       f"mean {a_.mean():.3f}")
         # checkpoint BEFORE evaluating: an evaluation failure must not cost the training
-        torch.save(model.state_dict(), f"{OUT_DIR}/phase5_{key}.pt")
+        torch.save(model.state_dict(), f"{OUT_DIR}/phase5_{key}{RUN_SUFFIX}.pt")
         res = oom_safe(evaluate, model, N)
         acc = oom_safe(aux_accuracy, model, N, n_act)
         res.update({"N": N, "n_aux_active": n_act,
@@ -553,20 +578,6 @@ def train_curriculum(model, name, key, param_groups_fn, stages=None, steps_by_n=
 # tell apart frequencies that differ by more than about `1/N`, so small stages
 # place frequencies roughly and large stages refine them (coarse to fine).
 
-# %%
-torus = TorusNet(K_FREQ, len(AUX_PRIMES)).to(DEVICE)
-f_init = torus.freq.detach().cpu().numpy().copy()
-
-
-def torus_groups(N):
-    return [
-        {"params": [p for n_, p in torus.named_parameters() if n_ != "freq"], "lr": LR_NET},
-        {"params": [torus.freq], "lr": LR_FREQ_SCALE / N},
-    ]
-
-
-torus_hist = train_curriculum(torus, "Torus", "torus", torus_groups)
-
 # %% [markdown]
 # ### Did the frequencies land on k/p?
 #
@@ -575,6 +586,13 @@ torus_hist = train_curriculum(torus, "Torus", "torus", torus_groups)
 # `min_k |f − k/p| · N < 0.05`. Random frequencies also lock by chance, with
 # probability about `0.1·p/N` each, so compare against the **initial**
 # frequencies, which are exactly that chance level.
+#
+# **Oracle ceiling.** A locked clock still answers through a *blurry* alarm (its
+# bump fires on neighbouring residues too). To separate "which primes were
+# found" from "how sharply they are read", we also score an oracle: a perfect
+# sharp sieve over exactly the locked primes. That is the best MCC the readout
+# could reach without finding any new prime; the gap to the achieved MCC is what
+# sharper alarms (snapping) buy.
 
 # %%
 def lock_drift(freqs: np.ndarray, p: int, N: int) -> np.ndarray:
@@ -593,36 +611,159 @@ def locked_primes(freqs, N, tol=0.05, primes=None):
     return [int(p) for p in primes if (lock_drift(freqs, int(p), N) < tol).any()]
 
 
-f_final = torus.freq.detach().cpu().numpy()
-N_last = STAGES[-1]
-need = AUX_PRIMES[AUX_PRIMES <= math.isqrt(N_last)]        # what primality at N_last needs
-p0 = locked_primes(f_init, N_last, primes=need)
-primes_found = locked_primes(f_final, N_last, primes=need)
-print(f"primes ≤ √N ({len(need)}) with a locked frequency:  init {len(p0)}  →  learned {len(primes_found)}")
-print("learned locks:", primes_found)
-print("missing      :", [int(p) for p in need if p not in primes_found])
-# for the plot: best (smallest-drift) prime for every frequency
-best = np.min(np.stack([lock_drift(f_final, int(p), N_last) for p in need]), axis=0)
-best0 = np.min(np.stack([lock_drift(f_init, int(p), N_last) for p in need]), axis=0)
-best, best0 = np.minimum(best, 1e3), np.minimum(best0, 1e3)
+def oracle_sieve_mcc(locked, N):
+    """MCC of a perfect sharp sieve over exactly the `locked` primes: the ceiling
+    a flawless readout of the found clocks would reach (README, 'blurry alarms')."""
+    _, _, (tlo, thi) = split(N)
+    ns = np.arange(tlo, thi); y = IS_PRIME[tlo:thi]
+    pred = ns >= 2
+    for p in locked:
+        pred &= (ns % p != 0) | (ns == p)
+    return metrics(pred, y)["mcc"]
 
-fig, ax = plt.subplots(1, 2, figsize=(13, 4))
-ax[0].hist(f_init, bins=200, alpha=.5, label="init"); ax[0].hist(f_final, bins=200, alpha=.6, label="learned")
-for p in [2, 3, 5, 7]:
-    for k in range(1, p):
-        if k / p <= 0.5:
-            ax[0].axvline(k / p, color="k", lw=.5, ls=":")
-ax[0].set_xlabel("frequency f"); ax[0].set_title("learned frequencies (dotted: k/p, p≤7)"); ax[0].legend()
-bins = np.linspace(-6, 3, 80)
-ax[1].hist(np.log10(best0 + 1e-9), bins=bins, alpha=.5, label="init")
-ax[1].hist(np.log10(best + 1e-9), bins=bins, alpha=.6, label="learned")
-ax[1].axvline(math.log10(0.05), color="r", ls="--", label="lock tolerance")
-ax[1].set_xlabel("log10 min_p,k |f − k/p|·N   (drift in turns, p ≤ √N)"); ax[1].set_title("phase lock"); ax[1].legend()
-plt.tight_layout(); plt.savefig(f"{OUT_DIR}/phase5_torus_freqs.png", dpi=120); plt.show()
-print(f"snapped (frozen) clocks: {int(torus.frozen.sum())} of {K_FREQ}")
-RESULTS["torus_freqs"] = {"primes_needed": len(need), "locked_init": p0, "locked_learned": primes_found,
-                          "frozen_clocks": int(torus.frozen.sum())}
-flush_results()
+
+@torch.no_grad()
+def head_tpr_tnr(model, lo, hi, n_active):
+    """Per-head true-positive and true-negative rate on [lo, hi). A locked but
+    'blurry' alarm shows up as TNR < 1: it also fires on non-multiples."""
+    n_all = torch.arange(lo, hi, device=DEVICE)
+    preds, divs = [], []
+    model.eval()
+    for s in range(0, len(n_all), EVAL_BATCH):
+        n = n_all[s:s + EVAL_BATCH]
+        _, a = model(n)
+        _, d = targets(n)
+        preds.append(a[:, :n_active] > 0)
+        divs.append(d[:, :n_active].bool())
+    model.train()
+    pred, d = torch.cat(preds), torch.cat(divs)
+    tpr = (pred & d).sum(0).float() / d.sum(0).clamp(min=1)
+    tnr = (~pred & ~d).sum(0).float() / (~d).sum(0).clamp(min=1)
+    return tpr.cpu().numpy(), tnr.cpu().numpy()
+
+
+# %%
+N_last = STAGES[-1]
+need = AUX_PRIMES[AUX_PRIMES <= math.isqrt(N_last)]        # primes primality at N_last needs
+(_, _), _, (TLO, THI) = split(N_last)
+N_ACT_LAST = n_active_aux(N_last)
+
+AGG = {"config": RESULTS["config"], "seeds": [], "by_N": {}}
+last_hist = []
+
+for seed in SEEDS:
+    print(f"\n########################  SEED {seed}  ########################")
+    RUN_SUFFIX = f"_{run_tag(seed)}"
+    RESULTS_PATH = f"{OUT_DIR}/phase5_results{RUN_SUFFIX}.json"
+    torch.manual_seed(seed); np.random.seed(seed)
+    RESULTS["torus"] = []; RESULTS["seed"] = seed
+
+    torus = TorusNet(K_FREQ, len(AUX_PRIMES)).to(DEVICE)
+    f_init = torus.freq.detach().cpu().numpy().copy()
+
+    def torus_groups(N, _t=torus):     # _t pins the current model (not the loop variable)
+        return [
+            {"params": [p for n_, p in _t.named_parameters() if n_ != "freq"], "lr": LR_NET},
+            {"params": [_t.freq], "lr": LR_FREQ_SCALE / N},
+        ]
+
+    torus_hist = train_curriculum(torus, "Torus", "torus", torus_groups)
+    last_hist = torus_hist
+
+    # --- which primes were found, and the oracle ceiling ---
+    f_final = torus.freq.detach().cpu().numpy()
+    p0 = locked_primes(f_init, N_last, primes=need)
+    primes_found = locked_primes(f_final, N_last, primes=need)
+    oracle = oracle_sieve_mcc(primes_found, N_last)
+    tpr, tnr = head_tpr_tnr(torus, TLO, THI, N_ACT_LAST)
+    locked_idx = [j for j in range(N_ACT_LAST) if int(AUX_PRIMES[j]) in primes_found]
+    n_blurry = int(sum(tnr[j] < 0.999 for j in locked_idx))   # locked head still firing on >0.1% of non-multiples
+    mcc_final = torus_hist[-1]["mcc"]
+    print(f"[seed {seed}] primes ≤ √N ({len(need)}) locked: init {len(p0)} → learned {len(primes_found)}"
+          f" | achieved MCC {mcc_final:.4f}  oracle(locked) {oracle:.4f}"
+          f" | blurry locked alarms {n_blurry}/{len(locked_idx)}")
+    print("  missing:", [int(p) for p in need if p not in primes_found])
+
+    # --- save arrays so every figure can be regenerated without re-training ---
+    np.savez(f"{OUT_DIR}/phase5_torus_freqs{RUN_SUFFIX}.npz",
+             f_init=f_init, f_final=f_final,
+             frozen=torus.frozen.cpu().numpy(),
+             log_kappa=torus.log_kappa.detach().cpu().numpy(),
+             aux_primes=AUX_PRIMES[:N_ACT_LAST], aux_tpr=tpr, aux_tnr=tnr)
+
+    RESULTS["torus_freqs"] = {
+        "primes_needed": len(need), "locked_init": p0, "locked_learned": primes_found,
+        "frozen_clocks": int(torus.frozen.sum()),
+        "mcc_final": mcc_final, "oracle_mcc_locked": oracle,
+        "n_blurry_locked": n_blurry, "n_locked": len(locked_idx),
+    }
+    flush_results()
+
+    # --- per-seed figure ---
+    best = np.min(np.stack([lock_drift(f_final, int(p), N_last) for p in need]), axis=0)
+    best0 = np.min(np.stack([lock_drift(f_init, int(p), N_last) for p in need]), axis=0)
+    best, best0 = np.minimum(best, 1e3), np.minimum(best0, 1e3)
+    fig, ax = plt.subplots(1, 2, figsize=(13, 4))
+    ax[0].hist(f_init, bins=200, alpha=.5, label="init"); ax[0].hist(f_final, bins=200, alpha=.6, label="learned")
+    for p in [2, 3, 5, 7]:
+        for k in range(1, p):
+            if k / p <= 0.5:
+                ax[0].axvline(k / p, color="k", lw=.5, ls=":")
+    ax[0].set_xlabel("frequency f"); ax[0].set_title(f"learned frequencies, seed {seed} (dotted: k/p, p≤7)"); ax[0].legend()
+    bins = np.linspace(-6, 3, 80)
+    ax[1].hist(np.log10(best0 + 1e-9), bins=bins, alpha=.5, label="init")
+    ax[1].hist(np.log10(best + 1e-9), bins=bins, alpha=.6, label="learned")
+    ax[1].axvline(math.log10(0.05), color="r", ls="--", label="lock tolerance")
+    ax[1].set_xlabel("log10 min_p,k |f − k/p|·N   (drift in turns, p ≤ √N)"); ax[1].set_title("phase lock"); ax[1].legend()
+    plt.tight_layout(); plt.savefig(f"{OUT_DIR}/phase5_torus_freqs{RUN_SUFFIX}.png", dpi=120); plt.show()
+
+    AGG["seeds"].append({
+        "seed": seed, "mcc_by_N": {str(h["N"]): h["mcc"] for h in torus_hist},
+        "hard_reject_by_N": {str(h["N"]): h["hard_reject"] for h in torus_hist},
+        "aux95_by_N": {str(h["N"]): h["aux_primes_learned_95"] for h in torus_hist},
+        "primes_found": len(primes_found), "primes_init": len(p0),
+        "frozen_clocks": int(torus.frozen.sum()),
+        "mcc_final": mcc_final, "oracle_mcc_locked": oracle,
+        "n_blurry_locked": n_blurry, "n_locked": len(locked_idx),
+    })
+
+# --- aggregate across seeds: mean ± std, the paper's headline ---
+import statistics
+
+
+def _agg(vals):
+    vals = [v for v in vals if v is not None]
+    if not vals:
+        return None
+    return {"mean": statistics.fmean(vals),
+            "std": statistics.pstdev(vals) if len(vals) > 1 else 0.0,
+            "min": min(vals), "max": max(vals), "n": len(vals)}
+
+
+for N in STAGES:
+    AGG["by_N"][str(N)] = {
+        "mcc": _agg([s["mcc_by_N"].get(str(N)) for s in AGG["seeds"]]),
+        "hard_reject": _agg([s["hard_reject_by_N"].get(str(N)) for s in AGG["seeds"]]),
+        "aux95": _agg([s["aux95_by_N"].get(str(N)) for s in AGG["seeds"]]),
+    }
+AGG["summary"] = {
+    "primes_found": _agg([s["primes_found"] for s in AGG["seeds"]]),
+    "frozen_clocks": _agg([s["frozen_clocks"] for s in AGG["seeds"]]),
+    "mcc_final": _agg([s["mcc_final"] for s in AGG["seeds"]]),
+    "oracle_mcc_locked": _agg([s["oracle_mcc_locked"] for s in AGG["seeds"]]),
+    "n_blurry_locked": _agg([s["n_blurry_locked"] for s in AGG["seeds"]]),
+}
+_agg_flags = run_tag("X").split("_", 1)                    # drop the per-seed part
+AGG_PATH = f"{OUT_DIR}/phase5_aggregate{('_' + _agg_flags[1]) if len(_agg_flags) > 1 else ''}.json"
+with open(AGG_PATH, "w") as fh:
+    json.dump(AGG, fh, indent=2, default=float)
+print("\nwrote", AGG_PATH)
+_m = AGG["by_N"][str(N_last)]["mcc"]
+if _m:
+    print(f"headline: MCC at N={N_last:,} = {_m['mean']:.4f} ± {_m['std']:.4f}  (n={_m['n']} seeds)")
+
+# keep the last seed's model and history for the sections below
+torus_hist = last_hist
 
 # %% [markdown]
 # ## 6. Experiment 2: BitGRU (divisibility machines from raw bits)
@@ -719,8 +860,24 @@ for name, hist in [("TorusNet", torus_hist), ("BitGRU", gru_hist)]:
     for h in hist:
         print(row(h))
 
+# TorusNet across seeds: the number the paper reports (mean ± std).
+if AGG["seeds"]:
+    def _cell(d, fmt="{:.4f}"):
+        return "—" if not d else (fmt.format(d["mean"]) + (f" ± {fmt.format(d['std'])}" if d["n"] > 1 else ""))
+    print(f"\n### TorusNet across {len(AGG['seeds'])} seeds (mean ± std)\n"
+          "| N | MCC | hard-reject | aux heads ≥95% |\n|---|---|---|---|")
+    for N in STAGES:
+        a = AGG["by_N"][str(N)]
+        print(f"| {N:>9,} | {_cell(a['mcc'])} | {_cell(a['hard_reject'], '{:.3f}')} | {_cell(a['aux95'], '{:.1f}')} |")
+    s = AGG["summary"]
+    if s["oracle_mcc_locked"] and s["mcc_final"]:
+        print(f"\noracle (sharp sieve over locked primes) MCC {_cell(s['oracle_mcc_locked'])}"
+              f"  vs achieved MCC {_cell(s['mcc_final'])}"
+              f"  | primes found {_cell(s['primes_found'], '{:.1f}')}"
+              f"  blurry locked alarms {_cell(s['n_blurry_locked'], '{:.1f}')}")
+
 RESULTS["gru_probe_mod_p"] = {str(k): v for k, v in probe.items()}
 flush_results()
-print("\nwrote", RESULTS_PATH)
+print("\nwrote", RESULTS_PATH, "and", AGG_PATH)
 if gru_error:
     print("\n!! BitGRU FAILED, see the traceback above. The TorusNet results above are still valid.")

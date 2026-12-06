@@ -149,3 +149,28 @@ So that a late failure cannot cost hours again:
   rather than wait out the 20,000.
 
 `RUN_GRU = False` runs TorusNet only.
+
+## The definitive run (what the paper reports)
+
+The script now trains **several seeds in one run** and reports mean ± std, so a
+headline number is no longer one random start's luck. Controls:
+
+- `SEEDS` (env `TORUS_SEEDS="0,1,2"`) — the seeds to train. Each writes its own
+  `phase5_results_s<seed>.json`, `phase5_torus_s<seed>.pt`,
+  `phase5_torus_freqs_s<seed>.npz` (the init/final frequencies, frozen mask and
+  per-head TPR/TNR, so any figure regenerates without re-training) and
+  `phase5_torus_freqs_s<seed>.png`. Nothing overwrites across seeds.
+- `phase5_aggregate.json` holds the mean ± std of MCC, hard-reject and
+  "primes found" across the seeds — the table the paper uses.
+- `TORUS_QUICK=1` runs the tiny CPU smoke test; filenames gain a `quick` tag.
+- Ablations stay side by side: `SNAP_CLOCKS=False` tags files `nosnap`,
+  `SNAP_MIN_ACC=0` tags them `snapnocond1`, `USE_AUX=False` tags them `noaux`.
+
+Each stage also records an **oracle ceiling**: the MCC of a perfect sharp sieve
+over exactly the locked primes. The gap between it and the achieved MCC is what
+sharper alarms (snapping) buy, and the count of "blurry" locked alarms
+(TNR < 0.999) is saved alongside it. The run environment (GPU, torch/numpy
+versions) is written into each JSON's `config.env` for the reproducibility table.
+
+Budget: one seed at the full config (2048 clocks) is a few minutes on a T4;
+three seeds comfortably fit one GPU session with `RUN_GRU = False`.
