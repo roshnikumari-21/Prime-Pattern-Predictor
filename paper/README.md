@@ -27,9 +27,12 @@ external files and restyle cleanly. Figure 1 is TikZ. Figure 3 is the PNG.
 
 ## Before you submit — checklist
 
-1. **Fill the author block.** `main.tex` has `[Institution Name]`, `[City,
-   Country]`, `[e-mail]` placeholders and a `TODO(author)` comment. Add
-   co-authors.
+1. **Fill the author block.** Authors are Roshni Kumari and Hemanvitha
+   Pullela (Jamshedpur, India). Replace `INSTITUTION NAME`,
+   `FIRST.AUTHOR@EMAIL` and `SECOND.AUTHOR@EMAIL` in `main.tex`. Use
+   institutional addresses where you have them. Keep placeholders free of
+   `[`: a line starting with `[` right after `\\` is swallowed as a spacing
+   argument and renders in the wrong place.
 2. **Fix the repository URL** in the Reproducibility section.
 3. **Verify five references.** Entries in `refs.bib` marked `% VERIFY` were
    found by literature search and their author/title/venue were *not*
