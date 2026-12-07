@@ -1,0 +1,768 @@
+%% =====================================================================
+%%  Learning the Sieve - IEEE conference paper (IEEEtran, two-column)
+%%
+%%  Build on Overleaf:  Menu -> Compiler -> pdfLaTeX,  main document = main.tex
+%%  Local build:        pdflatex main && bibtex main && pdflatex main && pdflatex main
+%%
+%%  NOTE: three entries in refs.bib are marked "VERIFY" - check them against
+%%  the real papers before submission (see paper/README.md).
+%% =====================================================================
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{Learning the Sieve: Recovering Prime Periodicity\\
+from Raw Integers with Learnable-Frequency Networks}
+
+% ---------------------------------------------------------------------
+% TODO(author): fill in affiliation, department and contact e-mail, and
+% add co-authors. Keep the IEEE author block format.
+% ---------------------------------------------------------------------
+\author{\IEEEauthorblockN{Roshni Kumari}
+\IEEEauthorblockA{\textit{Department of Computer Science and Engineering} \\
+\textit{[Institution Name]}\\
+[City, Country] \\
+[e-mail]}
+}
+
+\maketitle
+
+% =====================================================================
+\begin{abstract}
+A neural network that classifies integers as prime is usually handed the
+answer: residues $n \bmod p$, or divisibility flags, are supplied as input
+features, so the network only has to learn a conjunction that the feature
+extractor has already solved. We ask the harder question: given \emph{only}
+the integer $n$, can a network construct the divisibility tests itself? We
+propose \textbf{TorusNet}, which maps $n$ to phases $n f_i$ through $K$
+\emph{learnable} frequencies and reads each phase with a periodic bump
+$\exp(\kappa_i(\cos 2\pi n f_i - 1))$. Divisibility by $p$ is then a single
+bump at $f = 1/p$, and primality is a linear function of the bumps, so the
+whole sieve lies inside the hypothesis class if and only if the network can
+find the frequencies. Direct optimisation of frequencies is known to be
+unreliable, and it fails here too. We make it work with a training recipe
+matched to the geometry of the problem: a geometric curriculum over the
+integer range, auxiliary targets activated when a prime's attraction basin is
+wide enough, recycling of unused frequencies, and an accuracy-gated snapping
+step that projects a frequency onto the exact rational $k/p$ only after the
+corresponding head already solves the task. Across three seeds on integers up
+to $10^6$, TorusNet recovers \emph{all} 168 primes below $1000$ (from
+$15.0 \pm 2.2$ aligned by chance at initialisation) and reaches a Matthews
+correlation coefficient of $0.978 \pm 0.001$, beating a hand-written sieve
+given every prime up to 316 ($0.863$). An oracle analysis shows the recovered
+frequencies are sufficient for a \emph{perfect} score ($\mathrm{MCC}=1.000$),
+localising the residual $2\%$ in the linear primality readout rather than in
+what the network discovered.
+\end{abstract}
+
+\begin{IEEEkeywords}
+learnable Fourier features, modular arithmetic, curriculum learning,
+mechanistic interpretability, prime numbers, periodic activations
+\end{IEEEkeywords}
+
+% =====================================================================
+\section{Introduction}
+
+Primality is an awkward target for machine learning. The indicator sequence of
+the primes has no short description in the usual sense, and several authors
+have argued that predicting it from arbitrary integer inputs is hopeless. Yet
+below a bound $N$ the problem is not mysterious at all: an integer
+$n < N$ is prime exactly when no prime $p \le \sqrt{N}$ divides it. For
+$N = 10^6$ that is a statement about 168 numbers. The difficulty is not that
+the rule is complicated; it is that the rule is expressed in a representation
+-- residues modulo small primes -- that a network reading the raw integer does
+not have.
+
+Most learned approaches resolve this by supplying the representation. If a
+model receives $n \bmod 2, n \bmod 3, \dots, n \bmod 997$ as input features,
+it needs only to learn ``none of these is zero''. The resulting classifier
+scores well, but it has learned a conjunction, not a sieve: the arithmetic
+that matters was done by the feature extractor. We are interested in what
+happens when that crutch is removed.
+
+This paper asks whether a network given \emph{only} the integer can construct
+divisibility tests on its own, and what it takes to make that optimisation
+succeed. Our starting point is that divisibility is periodicity: $p \mid n$ if
+and only if the phase $n/p$ is an integer. A detector for ``$p$ divides $n$''
+is therefore a periodic unit whose frequency is exactly $1/p$. If a network
+carries a bank of periodic units with \emph{learnable} frequencies, the sieve
+is representable; the question is whether gradient descent can find it.
+
+It cannot, naively. Frequencies initialised at random sit far from any useful
+value, and the gradient that would pull a frequency towards $k/p$ exists only
+within roughly $1/N$ of it, where $N$ bounds the integer range. Training
+directly at $N = 10^6$ leaves nearly every frequency in a flat region of the
+loss. Our contribution is a method that makes the search tractable, together
+with an analysis that separates \emph{what the network discovered} from
+\emph{how well it reads out what it discovered}.
+
+\medskip
+\noindent\textbf{Contributions.}
+\begin{itemize}
+  \item \textbf{TorusNet}, a learnable-frequency torus embedding with a
+        periodic bump readout, in which divisibility by $p$ is a single unit
+        at $f=1/p$ and primality is linear in the units. Given only the raw
+        integer, it recovers \emph{all} 168 primes below $1000$ in every seed
+        we ran, against $15.0 \pm 2.2$ aligned by chance at initialisation.
+  \item \textbf{A training recipe that makes direct frequency learning work}
+        where it is otherwise unreliable: a geometric curriculum whose stage
+        size tracks the $1/N$ attraction-basin width, auxiliary targets
+        switched on at $N \ge 20p$, recycling of unused frequencies, and an
+        \emph{accuracy-gated} snapping rule. We show the gate is not cosmetic:
+        without it, an untrained network has 555 frequencies ``snapped'' onto
+        exact $k/p$ by chance alone, manufacturing a result.
+  \item \textbf{An oracle analysis that localises the residual error.} A sharp
+        sieve over exactly the recovered frequencies scores
+        $\mathrm{MCC}=1.000$ while the learned readout scores
+        $0.978 \pm 0.001$, and no recovered divisibility head is blurry. The
+        remaining gap is therefore a property of the linear primality head,
+        not of the discovered structure -- a distinction that previous
+        single-number evaluations cannot make.
+\end{itemize}
+
+We stress at the outset what TorusNet is not. It is not a practical primality
+test: trial division is faster and exact. The contribution is that a network
+can be made to \emph{find} modular structure in raw integers, and that the
+mechanism it finds is legible enough to be read off and verified.
+
+% =====================================================================
+\section{Related Work}
+
+\subsection{Fourier structure in networks trained on modular arithmetic}
+The closest body of work studies \emph{grokking}, the delayed generalisation
+first reported by Power et al.~\cite{power2022grokking} on small algorithmic
+datasets. Nanda et al.~\cite{nanda2023progress} reverse-engineered a
+transformer trained on modular addition and found it implements a ``clock''
+algorithm built from a handful of discrete Fourier components; Zhong et
+al.~\cite{zhong2023clock} showed the clock is one of several algorithms such
+models adopt, and Gromov~\cite{gromov2023grokking} gave an analytic two-layer
+model whose learned features are periodic.
+
+Our setting differs in three ways that matter. First, those models are trained
+on a \emph{single, known} modulus and see inputs already embedded as one-hot
+tokens of $\mathbb{Z}_p$; the periodicity is handed to them by the input
+encoding. We supply the raw integer and no modulus. Second, their frequencies
+\emph{emerge} inside a learned embedding matrix, whereas ours are explicit
+scalar parameters optimised by gradient descent. Third, they recover one
+modulus, while TorusNet must recover 168 different periods simultaneously and
+route each to the right output.
+
+\subsection{Fourier features and periodic activations}
+Random Fourier features~\cite{rahimi2007random} and their modern use as
+positional encodings~\cite{tancik2020fourier,mildenhall2020nerf} fix the
+frequencies in advance, and SIREN~\cite{sitzmann2020siren} uses periodic
+activations with learned linear maps. Learning the frequencies themselves is
+less common and known to be fragile: recent work reports that stochastic
+gradient descent often fails to recover the correct frequency from learnable
+sinusoidal encodings~\cite{ood2026feature}. Learnable-frequency bases have
+been used for period discovery in time series~\cite{freqlens2026}, and
+self-supervised objectives have been designed for periodic
+targets~\cite{yang2022simper}, but these operate on continuous signals and do
+not have an exact, verifiable ground truth. Integer periods give us one: a
+recovered frequency either equals $k/p$ or it does not.
+
+\subsection{Neural networks and primality}
+Early work by Egri and Shultz~\cite{egri2006compositional} composed a
+primality representation out of pre-trained divisibility sub-networks, but
+divisibility was supplied rather than learned. More recent models classify
+integers as prime from sparse encodings~\cite{lee2024sparse} or predict
+membership in prime families from modular residues of a known
+prime~\cite{kakkar2026neuralsieve}. In each case the modular representation is
+an input. To our knowledge, no prior work reports a network that \emph{derives}
+divisibility detectors for many primes from the raw integer and exposes the
+recovered periods for verification, which is the gap this paper addresses.
+
+\subsection{Curriculum learning}
+Our stage schedule is a curriculum in the sense of Bengio et
+al.~\cite{bengio2009curriculum}, but the ordering principle is unusual: we
+order by \emph{integer range} rather than by example difficulty, because the
+range controls the width of the attraction basin around each target frequency.
+Small ranges are not easier examples; they are a smoother loss surface.
+
+% =====================================================================
+\section{Method}
+
+\subsection{Problem statement and what is supplied}
+The network receives a single integer $n$ and outputs a primality logit. No
+residue, divisor, factor or frequency is given as an input feature at any
+point, at training or test time.
+
+During training only, we add $|\mathcal{P}|=168$ auxiliary binary targets, one
+per prime $p \le 1000$, labelling ``$p$ divides $n$''. These are
+\emph{labels, not inputs}: they name which periods are worth finding, but
+supply no mechanism for computing them. The network must still construct a
+detector for each $p$ out of the raw integer. We make this explicit because it
+bounds the claim: TorusNet discovers \emph{how} to test divisibility, not
+\emph{which} primes exist. Section~\ref{sec:limitations} returns to this.
+
+Because every $n<10^6$ is prime exactly when no prime $p \le 1000$ divides it,
+the auxiliary targets are jointly sufficient for the main task, and a perfect
+sieve over them is the natural upper bound on performance.
+
+\subsection{TorusNet}
+\label{sec:torusnet}
+Fig.~\ref{fig:arch} shows the architecture.
+Let $K$ be the number of units. TorusNet holds a vector of learnable
+frequencies $f \in \mathbb{R}^K$ and sharpnesses $\kappa \in \mathbb{R}^K_{>0}$.
+For an integer $n$ it computes the phase and a periodic bump
+\begin{align}
+  \theta_i(n) &= 2\pi \,\big(n f_i - \lfloor n f_i \rfloor\big), \\
+  b_i(n) &= \exp\!\big(\kappa_i(\cos \theta_i(n) - 1)\big) \in (0,1],
+\end{align}
+and reads the bump vector $b(n) \in \mathbb{R}^K$ with two linear maps: an
+auxiliary head $W_{\mathrm{aux}} \in \mathbb{R}^{168 \times K}$ and a primality
+head $w \in \mathbb{R}^{K}$.
+
+\paragraph{Why a bump, and why linear heads}
+The bump $b_i$ is near $1$ when $n f_i$ is close to an integer and near $0$
+otherwise, so it answers exactly one question: \emph{is $n f_i$ near an
+integer?} If $f_i = 1/p$ then $b_i(n) \approx 1$ precisely when $p \mid n$, so
+divisibility by $p$ is a \emph{single unit}, and ``$n$ is prime'' is ``no unit
+fires'', which is linear in $b$ with negative weights. The sieve is thus inside
+the hypothesis class, and a linear head suffices; no extra capacity is needed
+to represent the answer, which keeps the question squarely about whether the
+frequencies can be found.
+
+This choice is also what prevents memorisation. In an early version we read
+$[\cos\theta, \sin\theta]$ with a multi-layer perceptron. Its frequencies did
+lock onto $k/2, k/3, k/5$, but the MLP simply memorised the $\approx 75$
+training integers of the first stage (training loss $10^{-5}$, test balanced
+accuracy $0.75$). A bump cannot memorise an individual integer, because its
+only expressible question is periodic.
+
+\paragraph{Numerical precision}
+Phases are computed in float64. At $n \approx 10^6$, float32 has too few
+mantissa bits left to represent the fractional part of $n f_i$ accurately, and
+the bump output becomes noise.
+
+\paragraph{Initialisation and sparsity}
+Frequencies are drawn log-uniformly on $[5\times10^{-4}, 0.5]$, which encodes
+no knowledge of primes beyond the Nyquist limit $f \le 1/2$ and a smallest
+resolvable period. We add an $L_1$ penalty on both readouts so the model
+prefers a few sharp units over many diffuse ones.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw,rounded corners=2pt,minimum height=7mm,minimum width=20mm,
+              align=center,inner sep=3pt},
+  arr/.style={-{Latex[length=2mm]},thick}
+]
+\node[box,fill=blue!8] (n) {integer $n$};
+\node[box,fill=orange!12,right=7mm of n,minimum width=24mm]
+     (f) {learnable $f_i$\\ \scriptsize $K=2048$};
+\node[box,fill=orange!12,below=6mm of f,minimum width=24mm]
+     (ph) {phase $2\pi\,\mathrm{frac}(n f_i)$};
+\node[box,fill=green!10,below=6mm of ph,minimum width=24mm]
+     (b) {bump $e^{\kappa_i(\cos\theta_i-1)}$};
+\node[box,fill=gray!10,below left=7mm and -6mm of b] (aux)
+     {aux heads\\ \scriptsize $p\mid n$, 168};
+\node[box,fill=gray!10,below right=7mm and -6mm of b] (pr)
+     {primality\\ \scriptsize head};
+\draw[arr] (n) -- (f);
+\draw[arr] (f) -- (ph);
+\draw[arr] (ph) -- (b);
+\draw[arr] (b) -- (aux);
+\draw[arr] (b) -- (pr);
+\node[right=3mm of ph,align=left,text width=22mm,font=\scriptsize]
+     {float64\\(precision)};
+\node[left=3mm of b,align=right,text width=14mm,font=\scriptsize]
+     {fires iff\\ $n f_i\!\approx\!\mathbb{Z}$};
+\end{tikzpicture}
+\caption{TorusNet. The frequencies are the only parameters that see $n$.
+A unit at $f_i=1/p$ fires exactly on multiples of $p$, so divisibility is one
+unit and primality (``no unit fires'') is linear in the units. The auxiliary
+heads are used in training only; at test time the input is still just $n$.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Why naive training fails}
+\label{sec:basin}
+Consider one frequency $f$ and one target $k/p$ over integers up to $N$. The
+bump responds to the phase $n f$, and the phases of $f$ and $k/p$ stay aligned
+across the range only while
+\begin{equation}
+  |f - k/p| \cdot N \lesssim 1 .
+  \label{eq:basin}
+\end{equation}
+Outside this window the two phase sequences decorrelate, the bump's response
+averages out over the batch, and the gradient on $f$ carries no usable signal.
+The attraction basin therefore has width $\mathcal{O}(1/N)$: it is *wide* when
+the range is small, and vanishingly narrow at $N=10^6$. Training directly at
+the final range leaves essentially every frequency stranded. This is the
+concrete form, in our setting, of the general difficulty of optimising
+frequencies by gradient descent~\cite{ood2026feature}.
+
+\subsection{Training recipe}
+Each ingredient below exists to answer one specific consequence of
+(\ref{eq:basin}).
+
+\paragraph{Geometric curriculum (basins first)}
+We train through stages $N \in \{10^2, 3{\cdot}10^2, 10^3, \dots, 10^6\}$,
+growing by about $3\times$, carrying one model throughout. Early stages have
+wide basins, so random frequencies get captured; each later stage sharpens
+what the previous one placed. The growth factor is bounded by the requirement
+that a frequency accurate to $\sim 1/N$ must still be inside the basin at
+$3N$. Starting at $N=10^3$ instead, random frequencies never found even $1/3$.
+
+\paragraph{Range-scaled frequency learning rate}
+The frequency learning rate is $0.03/N$, while other parameters use
+$10^{-2}$. Phases at range $N$ cannot resolve frequency differences below
+$1/N$, so the step size must shrink with the resolution: coarse placement
+early, fine refinement late.
+
+\paragraph{Basin-timed auxiliary targets}
+The head for prime $p$ is activated once $N \ge 20p$. Two conditions must hold
+together: the range must contain enough multiples of $p$ to supply positive
+examples, and, by (\ref{eq:basin}), about $K p / N$ of the $K$ random
+frequencies must already lie inside that prime's basin. Switching a head on
+earlier asks the network to fit a target nothing can yet represent. We also
+weight the positive class by $\min(p-1,50)$, since multiples of $p$ are a
+$1/p$ fraction of the range.
+
+\paragraph{Recycling}
+After each stage with $N \le 3{\cdot}10^4$, units whose total readout weight is
+below $0.5\%$ of the largest are re-randomised. These units were not captured
+by any basin; re-drawing them is a free extra attempt while basins are still
+wide.
+
+\paragraph{Accuracy-gated snapping}
+\label{sec:snap}
+A sharp alarm for $p \approx 1000$ at $n \approx 10^6$ requires the frequency
+correct to about one part in $10^9$, far beyond what gradient descent reaches.
+A unit that is merely \emph{close} must stay blurry, or it would miss genuine
+multiples. We therefore project. After each stage from $N \ge 3000$, unit $i$
+is set to exactly $k/p$ and frozen when all three hold:
+\begin{enumerate}
+  \item the head for $p$ already reaches balanced accuracy $\ge 0.95$
+        \emph{on that stage's training integers} (the test range is never
+        consulted);
+  \item that head relies on the unit:
+        $|W_{\mathrm{aux}}[p,i]| \ge 0.2\max_j |W_{\mathrm{aux}}[p,j]|$;
+  \item the unit is already within tolerance,
+        $\min_k |f_i - k/p| \cdot N < 0.05$ with $k \not\equiv 0 \pmod p$.
+\end{enumerate}
+Snapping adds one assumption -- that a repeating pattern on the integers has an
+integer period -- and it uses the prime $p$ attached to the head. We state this
+plainly rather than claim the step is assumption-free. What it does \emph{not}
+do is supply the answer: condition~1 requires the network to have already
+solved divisibility by $p$ from the raw integer before any projection occurs.
+
+Condition~1 is load-bearing. Without it, an \emph{untrained} network (five
+steps per stage) had 555 units snapped onto exact $k/p$ purely by chance
+proximity and so ``found'' 158 primes. With condition~1 the same untrained
+network snaps none, while a network trained to $N=10^5$ snaps 226.
+
+\subsection{Evaluation protocol}
+At each stage we train on $[2, 0.75N)$, select the decision threshold on
+$[0.75N, 0.8N)$, and report on $[0.8N, N]$. \emph{Every test integer is larger
+than every training integer}, so the model must extrapolate rather than
+interpolate, and the threshold never sees the test range. Evaluation uses the
+natural class distribution (about $8\%$ primes near $10^6$).
+
+We report the Matthews correlation coefficient (MCC), which is appropriate
+under the strong class imbalance here and is not inflated by predicting the
+majority class~\cite{matthews1975comparison,chicco2020advantages}. We also
+report \emph{hard-reject}: the fraction of composites with no prime factor
+below $\min(100, \max(5,\lfloor\sqrt{N}\rfloor/4))$ that are correctly
+rejected. These are the semiprimes of two large factors, which a small sieve
+cannot catch, and they are where naive models fail.
+
+\paragraph{Lock criterion}
+A frequency is \emph{locked} to $p$ when
+$\min_k |f - k/p| \cdot N < 0.05$ with $k \not\equiv 0 \pmod p$: its phase
+drifts less than $1/20$ of a turn across the whole range. We exclude
+$k \equiv 0$ because $f \approx 0$ would otherwise count as locked to every
+prime at once while carrying information about none. Random frequencies lock by
+chance with probability $\approx 0.1\,p/N$, so the frequencies \emph{at
+initialisation} provide the correct chance baseline, and we report it.
+
+% =====================================================================
+\section{Experimental Setup}
+
+\begin{table}[t]
+\caption{Configuration of the reported runs.}
+\label{tab:config}
+\centering
+\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+Setting & Value \\
+\midrule
+Units $K$ & 2048 \\
+Frequency init & log-uniform on $[5\times10^{-4},\,0.5]$ \\
+Sharpness init & $\kappa_i = 2$ (learned) \\
+Curriculum stages & $10^2,3{\cdot}10^2,10^3,\dots,10^6$ (9 stages) \\
+Steps per stage & 2k,2k,3k,3k,4k,4k,12k,12k,20k (62k total) \\
+Batch size & 4096 (50\% uniform, 25\% primes, 25\% multiples) \\
+Optimiser & AdamW~\cite{loshchilov2019adamw}, one-cycle~\cite{smith2019super} \\
+Learning rates & $10^{-2}$ (heads, $\kappa$); $0.03/N$ (frequencies) \\
+$L_1$ on readouts & $10^{-4}$ \\
+Gradient clipping & $1.0$ \\
+Aux head $p$ active & $N \ge 20p$ \\
+Snapping & from $N\ge3000$; acc $\ge0.95$, rely $0.2$, tol $0.05$ \\
+Recycling & $N \le 3{\cdot}10^4$; threshold $0.5\%$ \\
+Seeds & 0, 1, 2 \\
+Hardware & NVIDIA Tesla T4, PyTorch 2.11.0+cu130 \\
+Runtime & $\approx 18$ min per seed ($\approx 54$ min total) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:config} lists the configuration. All reported numbers are the
+mean $\pm$ standard deviation over three seeds that differ only in random
+initialisation.
+
+\paragraph{Baselines}
+We compare against hand-written sieves, which are the strongest and most
+informative baselines available: a sieve with bound $B$ predicts ``prime''
+exactly when no prime $p \le B$ divides $n$ (excepting $n$ itself). Each such
+baseline is \emph{given} the knowledge TorusNet must discover, so the bound $B$
+at which TorusNet matches a sieve is a direct statement of how much of the
+sieve it recovered. We evaluate $B \in \{7, 31, 100, 316, 1000\}$ on the
+identical test range and metric; at $N=10^6$, $B=1000$ is the complete sieve
+and scores $1.000$ by construction.
+
+As a learned baseline we include \textbf{BitGRU}, a two-layer gated recurrent
+network~\cite{cho2014gru} that reads the binary digits of $n$ most significant
+bit first. Divisibility by $p$ is the finite-state machine
+$s \leftarrow 2s + \text{bit} \pmod p$, so the architecture can represent the
+sieve, and we supervise every prefix so that carrying $m \bmod p$ forward is
+the consistent solution. BitGRU is an architecture-level control: it tests
+whether our result is about learnable periodicity specifically, or merely about
+having enough capacity and supervision.
+
+% =====================================================================
+\section{Results}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\columnwidth, height=5.4cm,
+  xmode=log, log basis x=10,
+  xlabel={integer range $N$}, ylabel={MCC on held-out range},
+  xmin=80, xmax=1.4e6, ymin=0.45, ymax=1.04,
+  grid=both, grid style={gray!20},
+  legend style={at={(0.98,0.03)},anchor=south east,font=\scriptsize,
+                fill=white,fill opacity=0.85,text opacity=1,draw=gray!50},
+  tick label style={font=\scriptsize}, label style={font=\footnotesize},
+]
+\addplot[thick,mark=*,mark size=1.6pt,blue,
+         error bars/.cd, y dir=both, y explicit]
+ coordinates {
+  (100,0.2584) +- (0,0.0247) (300,0.6589) +- (0,0.0206)
+  (1000,0.8944) +- (0,0.0126) (3000,0.9274) +- (0,0.0216)
+  (10000,0.9884) +- (0,0.0081) (30000,0.9870) +- (0,0.0020)
+  (100000,0.9773) +- (0,0.0026) (300000,0.9888) +- (0,0.0055)
+  (1000000,0.9779) +- (0,0.0008)};
+\addlegendentry{TorusNet (ours)}
+\addplot[thick,dashed,mark=square,mark size=1.3pt,red!70!black] coordinates {
+  (30000,1.000) (100000,1.000) (300000,0.926) (1000000,0.863)};
+\addlegendentry{sieve $\le 316$}
+\addplot[thick,dashed,mark=triangle,mark size=1.6pt,orange!85!black]
+ coordinates {
+  (3000,1.000) (10000,1.000) (30000,0.902)
+  (100000,0.839) (300000,0.792) (1000000,0.755)};
+\addlegendentry{sieve $\le 100$}
+\addplot[thick,dotted,mark=o,mark size=1.3pt,gray] coordinates {
+  (100,1.000) (300,1.000) (1000,1.000) (3000,0.892) (10000,0.828)
+  (30000,0.767) (100000,0.730) (300000,0.693) (1000000,0.659)};
+\addlegendentry{sieve $\le 31$}
+\end{axis}
+\end{tikzpicture}
+\caption{TorusNet against hand-written sieve baselines on the same held-out
+range (mean $\pm$ std over three seeds). Sieve curves fall as $N$ grows because
+a fixed bound misses more composites; TorusNet does not, because it keeps
+recovering more primes. Sieve baselines are plotted only where the bound is
+meaningful for that range.}
+\label{fig:mcc}
+\end{figure}
+
+\begin{table*}[t]
+\caption{Main result. Mean $\pm$ standard deviation over three seeds.
+``Aux heads'' counts auxiliary divisibility heads reaching $\ge 95\%$ balanced
+accuracy, out of those active at that stage. Sieve columns are evaluated on the
+identical test range; ``--'' marks a bound that is not meaningful at that range.}
+\label{tab:main}
+\centering
+\footnotesize
+\begin{tabular}{@{}rccccccc@{}}
+\toprule
+ & \multicolumn{3}{c}{TorusNet (raw integer only)} & \multicolumn{4}{c}{Hand-written sieve baselines (given the primes)} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-8}
+$N$ & MCC & hard-reject & aux heads $\ge95\%$ & $\le 7$ & $\le 31$ & $\le 100$ & $\le 316$ \\
+\midrule
+$10^2$          & $0.258 \pm 0.025$ & $0.000 \pm 0.000$ & 0.3 / 3     & 1.000 & 1.000 & --    & --    \\
+$3{\cdot}10^2$  & $0.659 \pm 0.021$ & $0.000 \pm 0.000$ & 4 / 6       & 0.811 & 1.000 & --    & --    \\
+$10^3$          & $0.894 \pm 0.013$ & $0.625 \pm 0.051$ & 13 / 15     & 0.765 & 1.000 & --    & --    \\
+$3{\cdot}10^3$  & $0.927 \pm 0.022$ & $0.748 \pm 0.083$ & 35 / 35     & 0.684 & 0.892 & 1.000 & --    \\
+$10^4$          & $0.988 \pm 0.008$ & $0.956 \pm 0.031$ & 95 / 95     & 0.650 & 0.828 & 1.000 & --    \\
+$3{\cdot}10^4$  & $0.987 \pm 0.002$ & $0.962 \pm 0.010$ & 168 / 168   & 0.599 & 0.767 & 0.902 & 1.000 \\
+$10^5$          & $0.977 \pm 0.003$ & $0.900 \pm 0.012$ & 168 / 168   & 0.570 & 0.730 & 0.839 & 1.000 \\
+$3{\cdot}10^5$  & $0.989 \pm 0.006$ & $0.986 \pm 0.006$ & 168 / 168   & 0.540 & 0.693 & 0.792 & 0.926 \\
+$\mathbf{10^6}$ & $\mathbf{0.978 \pm 0.001}$ & $0.936 \pm 0.002$ & 168 / 168 & 0.515 & 0.659 & 0.755 & 0.863 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Primality performance}
+Table~\ref{tab:main} and Fig.~\ref{fig:mcc} give the main result. At
+$N=10^6$ TorusNet reaches $\mathrm{MCC} = 0.978 \pm 0.001$ with precision
+$0.959$ and recall $1.000$. It exceeds a sieve handed every prime up to $316$
+($0.863$) and approaches the complete sieve ($1.000$).
+
+The shape of the curves matters as much as the endpoint. Every fixed-bound
+sieve \emph{degrades} as $N$ grows -- a bound of 100 catches a shrinking share
+of composites as the range extends -- whereas TorusNet stays near $0.98$ across
+two orders of magnitude, because it continues to acquire new primes as the
+curriculum advances. Hard-reject tells the same story from the difficult side:
+it climbs from $0.000$ at $N \le 300$, where no large-factor composite is
+rejected at all, to $0.936 \pm 0.002$ at $10^6$. The semiprime failure mode
+that defeats naive integer classifiers is largely resolved.
+
+The variance across seeds is small ($\pm 0.001$ at $10^6$), so the result does
+not depend on a lucky initialisation.
+
+\subsection{What the network recovered}
+\begin{table}[t]
+\caption{Frequency recovery at $N=10^6$ (three seeds). ``At init'' is the
+chance baseline measured on the same network before training.}
+\label{tab:locks}
+\centering
+\footnotesize
+\begin{tabular}{@{}lc@{}}
+\toprule
+Quantity & Value \\
+\midrule
+Primes $\le \sqrt{N}$ to be found    & 168 \\
+Locked at initialisation (chance)    & $15.0 \pm 2.2$ \\
+\textbf{Locked after training}       & $\mathbf{168.0 \pm 0.0}$ \\
+Primes missed                        & $0$ (all seeds) \\
+Units frozen by snapping             & $1406 \pm 12$ of 2048 \\
+Blurry locked alarms (TNR $<0.999$)  & $0.0 \pm 0.0$ of 168 \\
+\midrule
+Oracle MCC (sharp sieve over locked) & $\mathbf{1.000 \pm 0.000}$ \\
+Achieved MCC (learned readout)       & $0.978 \pm 0.001$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:locks} is the central interpretability result. In all three
+seeds, \emph{every} prime below 1000 ended with a unit locked onto some $k/p$,
+against $15.0 \pm 2.2$ locked by chance at initialisation in the very same
+networks. Fig.~\ref{fig:lock} shows the effect directly: the learned
+distribution of phase drift acquires a population far below the lock tolerance
+that is simply absent at initialisation.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/phase_lock_seed0.png}
+\caption{Frequency recovery (seed 0). \textbf{Left:} the distribution of
+frequencies before and after training; dotted lines mark $k/p$ for $p\le7$.
+\textbf{Right:} phase drift $\min_{p,k}|f-k/p|\cdot N$ over the full range. The
+learned population to the left of the red tolerance line -- absent at
+initialisation -- is the recovered sieve.}
+\label{fig:lock}
+\end{figure}
+
+\subsection{Oracle analysis: discovery versus readout}
+A single MCC cannot distinguish ``the network did not find the structure'' from
+``the network found it but reads it out imperfectly''. We separate the two by
+scoring an oracle: a perfectly sharp sieve over \emph{exactly} the primes the
+network locked, on the same test range. That oracle attains
+$\mathrm{MCC}=1.000 \pm 0.000$, and no recovered divisibility head is blurry
+(all have TNR $\ge 0.999$).
+
+The conclusion is specific: the discovered frequencies are \emph{sufficient}
+for perfect primality classification, so the residual $2.2\%$ lies entirely in
+the learned linear primality head, which does not combine the near-perfect
+units as cleanly as an explicit conjunction would. This also bounds the
+achievable gain from a better readout, and identifies it -- rather than more
+training or more units -- as the next thing to fix.
+
+Notably, this supersedes an earlier diagnosis of our own. Before snapping, 109
+of 140 recovered alarms were blurry and an oracle scored only $0.881$ against
+$0.751$ achieved: at that time the bottleneck genuinely was alarm sharpness.
+Snapping removed it, and the bottleneck moved.
+
+\subsection{Curriculum and snapping dynamics}
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\columnwidth, height=4.8cm,
+  xmode=log, log basis x=10,
+  xlabel={integer range $N$}, ylabel={count},
+  xmin=80, xmax=1.4e6, ymin=0, ymax=1700,
+  grid=both, grid style={gray!20},
+  legend style={at={(0.02,0.97)},anchor=north west,font=\scriptsize,
+                fill=white,fill opacity=0.85,text opacity=1,draw=gray!50},
+  tick label style={font=\scriptsize}, label style={font=\footnotesize},
+]
+\addplot[thick,mark=*,mark size=1.5pt,blue] coordinates {
+  (100,0.3) (300,4) (1000,13) (3000,35) (10000,95)
+  (30000,168) (100000,168) (300000,168) (1000000,168)};
+\addlegendentry{divisibility heads $\ge95\%$}
+\addplot[thick,mark=square*,mark size=1.4pt,red!70!black] coordinates {
+  (100,0) (300,0) (1000,0) (3000,521) (10000,1027)
+  (30000,1406) (100000,1406) (300000,1406) (1000000,1406)};
+\addlegendentry{units frozen by snapping (cum.)}
+\end{axis}
+\end{tikzpicture}
+\caption{The curriculum acquires primes progressively, and snapping fires only
+after the corresponding heads work. All 168 divisibility heads are solved by
+$N=3{\cdot}10^4$, by which point every unit the heads rely on is frozen; no
+unit is snapped at any later stage.}
+\label{fig:dynamics}
+\end{figure}
+
+Fig.~\ref{fig:dynamics} shows the two processes. Divisibility heads are solved
+progressively as the curriculum widens ($0 \to 4 \to 13 \to 35 \to 95 \to 168$),
+matching the $N \ge 20p$ activation schedule. Snapping fires only where the
+gate permits: nothing below $N=3000$, then $521$, $506$ and $379$ units frozen
+at the $3{\cdot}10^3$, $10^4$ and $3{\cdot}10^4$ stages, and \emph{zero}
+thereafter -- by $N=3{\cdot}10^4$ every unit the heads depend on is already
+exact, and the three largest stages refine only the readout.
+
+\subsection{Ablations and controls}
+\begin{table}[t]
+\caption{Ablations and controls. Rows marked $\dagger$ come from earlier
+single-seed runs under the configuration noted, not from the three-seed
+protocol of Table~\ref{tab:main}; they are reported for completeness and are
+being re-run.}
+\label{tab:ablation}
+\centering
+\footnotesize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Variant & MCC at $10^6$ & Note \\
+\midrule
+\textbf{Full method} (3 seeds) & $\mathbf{0.978 \pm 0.001}$ & Table~\ref{tab:main} \\
+No snapping$^\dagger$          & $0.746$ & 512 units \\
+Snapping w/o accuracy gate$^\dagger$ & $0.940$ & manufactures locks \\
+No curriculum (train at $10^6$)$^\dagger$ & \multicolumn{2}{c}{frequencies never leave init (Sec.~\ref{sec:basin})} \\
+MLP readout instead of bump$^\dagger$ & \multicolumn{2}{c}{memorises training integers} \\
+\midrule
+BitGRU (learned baseline)$^\dagger$ & $0.359$ & below sieve $\le7$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:ablation} summarises the controls. Three deserve comment.
+
+\emph{The accuracy gate is not cosmetic.} Removing condition~1 of
+Section~\ref{sec:snap} lets an untrained network snap 555 units onto exact
+$k/p$ by chance and report 158 ``found'' primes. Any snapping rule without such
+a gate measures the rule, not the network.
+
+\emph{Capacity and supervision are not sufficient.} BitGRU can represent the
+sieve exactly and receives the same auxiliary labels on every prefix, yet after
+2.5 hours it reached only $\mathrm{MCC}=0.359$ -- below a four-prime sieve
+($0.515$). Its training loss fell from $1.50$ to $0.04$ while test accuracy of
+its divisibility heads stayed at chance ($0.52$): it memorised. A linear probe
+of its hidden state found exactly one genuine counter ($n \bmod 3$, $93\%$),
+with $n \bmod 5$ through $n \bmod 97$ at chance. The result in this paper is
+therefore specific to the learnable-periodicity inductive bias, not a
+consequence of supervision or scale.
+
+\emph{The curriculum is load-bearing.} Trained directly at $N=10^6$, the basin
+argument of Section~\ref{sec:basin} applies to essentially every unit, and
+frequencies do not move usefully from initialisation.
+
+% =====================================================================
+\section{Discussion and Limitations}
+\label{sec:limitations}
+
+\paragraph{What the auxiliary labels do and do not give}
+The strongest caveat is the one we stated in Section~\ref{sec:torusnet}'s
+preamble: during training the
+network is told, for each of 168 named primes, whether $p$ divides $n$. It is
+therefore discovering \emph{how} to compute divisibility from a raw integer,
+not \emph{which} numbers are prime from nothing. The pure setting
+(primality supervision only, no auxiliary targets) is supported by our code via
+a single flag but is not evaluated here; we expect it to be substantially
+harder, because the primality label alone provides a much weaker gradient
+towards any individual period. We regard this as the most important open
+experiment.
+
+\paragraph{Snapping encodes a prior}
+Snapping projects a frequency onto the exact rational $k/p$ and uses the prime
+$p$ attached to the head. The assumption -- that a repeating pattern on the
+integers has an integer period -- is true of every periodic pattern on
+$\mathbb{Z}$, not only of primes, and the gate ensures the projection only ever
+completes precision the network has already demonstrated. It is nonetheless a
+prior, and results with and without it should be read differently.
+
+\paragraph{The readout, not the representation, is now the bottleneck}
+Because the oracle reaches $1.000$, further gains must come from how the
+primality head combines the units. A readout with an explicit conjunction over
+snapped divisibility heads should approach the oracle; we did not attempt it,
+and doing so would trade some of the end-to-end character of the method.
+
+\paragraph{Scale}
+We evaluate up to $10^6$, where 168 primes suffice. The precision wall grows
+with the range: a sharp alarm for $p$ at $n$ needs relative accuracy
+$\sim 1/(pn)$, so extending to $10^9$ would require both more units and a
+snapping step for substantially larger $p$. Whether the curriculum keeps
+capturing primes at that scale is untested.
+
+\paragraph{Not a practical primality test}
+Trial division answers the same question exactly and far faster, and primality
+is decidable in deterministic polynomial
+time~\cite{agrawal2004primes}. The value here
+is scientific: it demonstrates that modular structure can be \emph{recovered}
+rather than supplied, and that the recovered mechanism can be read out and
+checked against ground truth -- a property most learned models of arithmetic
+lack.
+
+% =====================================================================
+\section{Conclusion}
+
+We asked whether a network given only a raw integer can construct the
+divisibility tests that define primality. The answer is yes, provided the
+optimisation is shaped to the geometry of the problem. TorusNet represents
+divisibility by $p$ as a single periodic unit at frequency $1/p$, and a
+curriculum that tracks the $\mathcal{O}(1/N)$ attraction basin, basin-timed
+auxiliary targets, unit recycling and accuracy-gated snapping together let
+gradient descent find all 168 such frequencies below $1000$, in every seed,
+from $15.0 \pm 2.2$ aligned by chance. The resulting classifier scores
+$\mathrm{MCC}=0.978 \pm 0.001$ on held-out integers strictly larger than any it
+trained on, beating a sieve handed every prime up to 316.
+
+The oracle analysis makes the finding precise in a way a single score cannot:
+the recovered frequencies are sufficient for a perfect sieve, so what remains
+is a readout problem rather than a discovery problem. The natural next steps
+are to remove the auxiliary divisibility labels entirely, and to replace the
+linear primality head with a conjunctive readout that can realise the ceiling
+the network has already earned.
+
+% =====================================================================
+\section*{Reproducibility}
+All experiments run from a single self-contained script and notebook. Each seed
+writes its own results, checkpoint and recovered-frequency arrays; the
+aggregate file holds the mean and standard deviation reported here. The run
+environment (GPU, library versions) is recorded in every results file. Code and
+data: \texttt{[repository URL]}.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

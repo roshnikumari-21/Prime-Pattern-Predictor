@@ -45,7 +45,49 @@ Both use auxiliary "is n divisible by p" heads in **training only**
    every p. An early version of the check counted it and reported every
    prime as found.
 
-## Kaggle run 1 (T4, 512 clocks, no snapping)
+## Results: the definitive run (2048 clocks, snapping, 3 seeds, T4)
+
+Final configuration, three seeds, one Kaggle T4 (torch 2.11.0+cu130), about
+18 minutes per seed. Every number below is mean ± std over seeds 0, 1, 2.
+
+| N | TorusNet MCC | hard-reject | aux heads ≥95% | best hand-written sieve on the same test range |
+|---|---|---|---|---|
+| 10² | 0.258 ± 0.025 | 0.000 | 0.3 / 3 | sieve≤7 1.000 |
+| 3·10² | 0.659 ± 0.021 | 0.000 | 4 / 6 | sieve≤31 1.000 |
+| 10³ | 0.894 ± 0.013 | 0.625 ± 0.051 | 13 / 15 | sieve≤31 1.000 |
+| 3·10³ | 0.927 ± 0.022 | 0.748 ± 0.083 | 35 / 35 | sieve≤100 1.000 |
+| 10⁴ | 0.988 ± 0.008 | 0.956 ± 0.031 | 95 / 95 | sieve≤100 1.000 |
+| 3·10⁴ | 0.987 ± 0.002 | 0.962 ± 0.010 | 168 / 168 | sieve≤316 1.000 |
+| 10⁵ | 0.977 ± 0.003 | 0.900 ± 0.012 | 168 / 168 | sieve≤316 1.000 |
+| 3·10⁵ | 0.989 ± 0.006 | 0.986 ± 0.006 | 168 / 168 | sieve≤1000 1.000 |
+| **10⁶** | **0.978 ± 0.001** | 0.936 ± 0.002 | 168 / 168 | sieve≤316 0.863, sieve≤1000 1.000 |
+
+At 10⁶ the model scores precision 0.959, recall 1.000. It beats a sieve that
+is handed every prime up to 316 (0.863) and approaches the full sieve (1.000).
+
+**Every prime was found, in every seed.** All 168 primes ≤ √N ended with a
+clock locked onto `k/p`, from 15.0 ± 2.2 locked by chance at initialisation.
+No seed missed one.
+
+**The clocks are now exact; the gap is in the readout.** An oracle that reads
+the locked clocks perfectly (a sharp sieve over exactly those primes) scores
+MCC **1.000 ± 0.000**, and 0 of 168 locked alarms are blurry (every
+divisibility head has TNR ≥ 0.999 on the test range). The achieved 0.978 is
+therefore not a discovery failure: the learned *linear* primality head does not
+combine the near-perfect clocks as cleanly as an explicit AND would. That is
+the remaining 2%, and it bounds what a better readout could buy.
+
+**Snapping fires only when it should.** 0 clocks snapped at N ≤ 10³, then
+~520 at 3·10³, ~505 at 10⁴, ~380 at 3·10⁴, and 0 after that: every clock the
+heads rely on is frozen by N = 3·10⁴ (1406 ± 12 frozen of 2048). The
+divisibility heads cross 95% progressively (0 → 4 → 13 → 35 → 95 → 168), which
+is the curriculum doing its job.
+
+## History: Kaggle run 1 (T4, 512 clocks, no snapping) — superseded
+
+The numbers in this section and the two that follow come from **earlier
+configurations**. They are kept because they are why the final design looks the
+way it does; the table above is the result to quote.
 
 | N | MCC | comparable hand-written sieve |
 |---|---|---|
@@ -115,9 +157,10 @@ Also new:
   each stage up to N = 30,000.
 - 12k/12k/20k steps at the 10⁵/3·10⁵/10⁶ stages, up from 6k/6k/10k.
 
-The full new configuration (2048 clocks plus recycling) has only been
-smoke-tested end to end here. Its real numbers will come from the next Kaggle
-run.
+These three changes are what the definitive run above uses. Against the
+controlled no-snapping test (0.746 at 10⁶), the final configuration reaches
+0.978 ± 0.001, and the blurry-alarm problem that motivated snapping is gone
+(0 of 168 locked alarms blurry, oracle ceiling 1.000).
 
 ## Running it on Kaggle (and what went wrong earlier)
 
