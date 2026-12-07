@@ -3,9 +3,8 @@
 %%
 %%  Build on Overleaf:  Menu -> Compiler -> pdfLaTeX,  main document = main.tex
 %%  Local build:        pdflatex main && bibtex main && pdflatex main && pdflatex main
-%%
-%%  NOTE: three entries in refs.bib are marked "VERIFY" - check them against
-%%  the real papers before submission (see paper/README.md).
+%%  Upload main.tex, refs.bib and figures/ together, or the reference list
+%%  comes out empty and citations print as [?].
 %% =====================================================================
 \documentclass[conference]{IEEEtran}
 \IEEEoverridecommandlockouts
@@ -17,6 +16,7 @@
 \usepackage{textcomp}
 \usepackage{xcolor}
 \usepackage{booktabs}
+\usepackage{url}
 \usepackage{tikz}
 \usepackage{pgfplots}
 \pgfplotsset{compat=1.18}
@@ -179,8 +179,10 @@ positional encodings~\cite{tancik2020fourier,mildenhall2020nerf} fix the
 frequencies in advance, and SIREN~\cite{sitzmann2020siren} uses periodic
 activations with learned linear maps. Learning the frequencies themselves is
 less common and known to be fragile: recent work reports that stochastic
-gradient descent often fails to recover the correct frequency from learnable
-sinusoidal encodings~\cite{ood2026feature}. Learnable-frequency bases have
+gradient descent can fail to recover the correct frequency of learnable
+sinusoidal encodings from a given initialisation, and that the choice of
+feature map, not model capacity, decides whether a network
+extrapolates~\cite{ood2026feature}. Learnable-frequency bases have
 been used for period discovery in time series~\cite{freqlens2026}, and
 self-supervised objectives have been designed for periodic
 targets~\cite{yang2022simper}, but these operate on continuous signals and do
@@ -770,7 +772,8 @@ All experiments run from a single self-contained script and notebook. Each seed
 writes its own results, checkpoint and recovered-frequency arrays; the
 aggregate file holds the mean and standard deviation reported here. The run
 environment (GPU, library versions) is recorded in every results file. Code and
-data: \texttt{[repository URL]}.
+data:
+\url{https://github.com/roshnikumari-21/Prime-Pattern-Predictor}.
 
 \bibliographystyle{IEEEtran}
 \bibliography{refs}
